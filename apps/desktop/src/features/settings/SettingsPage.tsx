@@ -1,0 +1,245 @@
+import * as Switch from "@radix-ui/react-switch";
+import { useMutation } from "@tanstack/react-query";
+import { Bell, Database, MonitorCog, Palette, Shield, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { InlineError } from "../../components/InlineError";
+import { desktop } from "../../lib/desktop";
+import type { AppSettings, ThemePreference } from "../../types-generated/contracts";
+
+function Toggle({
+  label,
+  description,
+  checked,
+  onChange,
+}: {
+  label: string;
+  description: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="switch-row">
+      <div className="switch-copy">
+        <strong>{label}</strong>
+        <span>{description}</span>
+      </div>
+      <Switch.Root
+        className="switch"
+        checked={checked}
+        onCheckedChange={onChange}
+        aria-label={label}
+      >
+        <Switch.Thumb className="switch-thumb" />
+      </Switch.Root>
+    </div>
+  );
+}
+
+export function SettingsPage({
+  initial,
+  version,
+  onSaved,
+}: {
+  initial: AppSettings;
+  version: string;
+  onSaved: () => void;
+}) {
+  const [settings, setSettings] = useState(initial);
+  useEffect(() => setSettings(initial), [initial]);
+  const saveSettings = useMutation({
+    mutationFn: () => desktop.updateSettings(settings),
+    onSuccess: onSaved,
+  });
+  const clear = useMutation({ mutationFn: desktop.clearHistory });
+  const setTheme = (theme: ThemePreference) => {
+    setSettings((current) => ({ ...current, theme }));
+    document.documentElement.dataset.theme = theme === "system" ? "" : theme;
+  };
+  return (
+    <div className="page settings-page">
+      <header className="page-header">
+        <div>
+          <h1 className="page-title">Settings</h1>
+          <p className="page-subtitle">Privacy-preserving defaults with explicit controls.</p>
+        </div>
+        <button
+          className="button primary"
+          onClick={() => saveSettings.mutate()}
+          disabled={saveSettings.isPending}
+        >
+          {saveSettings.isPending ? "Saving…" : "Save changes"}
+        </button>
+      </header>
+      {(saveSettings.isError || clear.isError) && (
+        <InlineError error={saveSettings.error ?? clear.error} />
+      )}
+      {saveSettings.isSuccess && (
+        <div className="save-confirmation" role="status">
+          Settings saved
+        </div>
+      )}
+      <div className="settings-layout">
+        <nav className="settings-nav" aria-label="Settings sections">
+          <button className="active">
+            <MonitorCog size={15} />
+            General
+          </button>
+          <button>
+            <Bell size={15} />
+            Notifications
+          </button>
+          <button>
+            <Database size={15} />
+            Storage
+          </button>
+          <button>
+            <Palette size={15} />
+            Appearance
+          </button>
+          <button>
+            <Shield size={15} />
+            Privacy
+          </button>
+        </nav>
+        <div className="settings-content">
+          <section className="surface settings-section">
+            <div className="surface-heading">
+              <div>
+                <h2>Monitoring</h2>
+                <p>Probe frequency and background behavior</p>
+              </div>
+            </div>
+            <div className="settings-inner">
+              <label className="field">
+                <span>Monitoring profile</span>
+                <select
+                  className="select"
+                  value={settings.monitoring_profile}
+                  onChange={(event) =>
+                    setSettings((current) => ({
+                      ...current,
+                      monitoring_profile: event.target.value as AppSettings["monitoring_profile"],
+                    }))
+                  }
+                >
+                  <option value="data_saver">Data Saver · under about 250 KB/hour</option>
+                  <option value="balanced">Balanced · recommended</option>
+                  <option value="detailed">Detailed · frequent observations</option>
+                </select>
+              </label>
+              <Toggle
+                label="Start when I sign in"
+                description="Use the operating system’s supported start-at-login mechanism."
+                checked={settings.start_at_login}
+                onChange={(value) =>
+                  setSettings((current) => ({ ...current, start_at_login: value }))
+                }
+              />
+              <Toggle
+                label="Keep running when the window closes"
+                description="Exit only from the tray Quit action or system shutdown."
+                checked={settings.keep_running_on_close}
+                onChange={(value) =>
+                  setSettings((current) => ({ ...current, keep_running_on_close: value }))
+                }
+              />
+            </div>
+          </section>
+          <section className="surface settings-section">
+            <div className="surface-heading">
+              <div>
+                <h2>Notifications</h2>
+                <p>Quiet, sustained-condition alerts</p>
+              </div>
+            </div>
+            <div className="settings-inner">
+              <Toggle
+                label="Outage and recovery notifications"
+                description="Notify for sustained outages and meaningful recovery, not score flicker."
+                checked={settings.outage_notifications}
+                onChange={(value) =>
+                  setSettings((current) => ({ ...current, outage_notifications: value }))
+                }
+              />
+              <Toggle
+                label="Internet Weather warnings"
+                description="Warn only when a supported poor-connection forecast is approaching."
+                checked={settings.forecast_warnings}
+                onChange={(value) =>
+                  setSettings((current) => ({ ...current, forecast_warnings: value }))
+                }
+              />
+            </div>
+          </section>
+          <section className="surface settings-section">
+            <div className="surface-heading">
+              <div>
+                <h2>Appearance and storage</h2>
+                <p>Local presentation and retention</p>
+              </div>
+            </div>
+            <div className="settings-inner form-grid two">
+              <label className="field">
+                <span>Theme</span>
+                <select
+                  className="select"
+                  value={settings.theme}
+                  onChange={(event) => setTheme(event.target.value as ThemePreference)}
+                >
+                  <option value="system">Use system setting</option>
+                  <option value="light">Light</option>
+                  <option value="dark">Dark</option>
+                </select>
+              </label>
+              <label className="field">
+                <span>Keep detailed history</span>
+                <select
+                  className="select"
+                  value={settings.retention_days}
+                  onChange={(event) =>
+                    setSettings((current) => ({
+                      ...current,
+                      retention_days: Number(event.target.value),
+                    }))
+                  }
+                >
+                  <option value={7}>7 days</option>
+                  <option value={30}>30 days</option>
+                  <option value={90}>90 days</option>
+                  <option value={365}>1 year</option>
+                </select>
+              </label>
+            </div>
+          </section>
+          <section className="surface danger-section">
+            <div>
+              <Trash2 size={18} />
+              <span>
+                <strong>Delete connection history</strong>
+                <p>
+                  Removes snapshots, diagnoses, forecast outcomes, sessions, and events from the
+                  local database. Settings and credentials remain.
+                </p>
+              </span>
+            </div>
+            <button
+              className="button danger"
+              onClick={() =>
+                window.confirm("Delete all local connection history? This cannot be undone.") &&
+                clear.mutate()
+              }
+              disabled={clear.isPending}
+            >
+              {clear.isPending ? "Deleting…" : "Delete history"}
+            </button>
+          </section>
+          <footer className="about-footer">
+            <strong>Zodyark {version}</strong>
+            <span>Know what your internet is doing.</span>
+            <p>No account · No telemetry · No packet capture · Local SQLite history</p>
+          </footer>
+        </div>
+      </div>
+    </div>
+  );
+}

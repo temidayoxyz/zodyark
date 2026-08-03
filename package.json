@@ -1,0 +1,20 @@
+{
+  "name": "zodyark-workspace",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "pnpm@11.9.0",
+  "scripts": {
+    "dev": "pnpm --dir apps/desktop dev",
+    "tauri:dev": "pnpm --dir apps/desktop tauri:dev",
+    "build": "pnpm --dir apps/desktop build",
+    "bindings:generate": "pnpm --dir apps/desktop bindings:generate",
+    "tauri:build": "pnpm --dir apps/desktop tauri:build",
+    "lint": "pnpm --dir apps/desktop lint",
+    "typecheck": "pnpm --dir apps/desktop typecheck",
+    "test": "pnpm --dir apps/desktop test",
+    "test:ui": "pnpm --dir apps/desktop test:ui",
+    "format": "pnpm --dir apps/desktop format && cargo fmt --all",
+    "format:check": "pnpm --dir apps/desktop format:check && cargo fmt --all -- --check",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace"
+  }
+}

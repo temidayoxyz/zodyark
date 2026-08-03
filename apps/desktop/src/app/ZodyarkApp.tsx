@@ -1,0 +1,206 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Bot,
+  ChartNoAxesCombined,
+  CloudSun,
+  FileText,
+  HeartPulse,
+  Router,
+  Settings,
+  Stethoscope,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { lazy, Suspense, useEffect } from "react";
+import { Brand } from "../components/Brand";
+import { InlineError } from "../components/InlineError";
+import { desktop } from "../lib/desktop";
+import { useUiStore, type PageId } from "../stores/ui-store";
+import type { BootstrapState, Forecast, NetworkSnapshot } from "../types-generated/contracts";
+import { DiagnosisPage } from "../features/diagnosis/DiagnosisPage";
+import { WeatherPage } from "../features/forecast/WeatherPage";
+import { Onboarding } from "../features/onboarding/Onboarding";
+import { OverviewPage } from "../features/overview/OverviewPage";
+import { RouterPage } from "../features/routers/RouterPage";
+import { SettingsPage } from "../features/settings/SettingsPage";
+import { CompactPanel } from "../windows/compact/CompactPanel";
+
+const TimelinePage = lazy(() =>
+  import("../features/timeline/TimelinePage").then((module) => ({ default: module.TimelinePage })),
+);
+const ReportsPage = lazy(() =>
+  import("../features/reports/ReportsPage").then((module) => ({ default: module.ReportsPage })),
+);
+const AssistantPage = lazy(() =>
+  import("../features/assistant/AssistantPage").then((module) => ({
+    default: module.AssistantPage,
+  })),
+);
+
+const navigation: { id: PageId; label: string; icon: LucideIcon }[] = [
+  { id: "overview", label: "Overview", icon: HeartPulse },
+  { id: "weather", label: "Internet Weather", icon: CloudSun },
+  { id: "timeline", label: "Timeline", icon: ChartNoAxesCombined },
+  { id: "diagnosis", label: "Diagnosis", icon: Stethoscope },
+  { id: "router", label: "Router", icon: Router },
+  { id: "reports", label: "Reports", icon: FileText },
+  { id: "assistant", label: "Assistant", icon: Bot },
+  { id: "settings", label: "Settings", icon: Settings },
+];
+
+function applyTheme(theme: BootstrapState["settings"]["theme"]) {
+  document.documentElement.dataset.theme = theme === "system" ? "" : theme;
+}
+
+function FullApp({ state, refresh }: { state: BootstrapState; refresh: () => void }) {
+  const page = useUiStore((store) => store.page);
+  const setPage = useUiStore((store) => store.setPage);
+  const to = new Date();
+  const from = new Date(to.getTime() - 30 * 60_000);
+  const recent = useQuery({
+    queryKey: ["recent-history", state.snapshot.observed_at],
+    queryFn: () => desktop.history(from.toISOString(), to.toISOString(), 120),
+  });
+  useEffect(() => {
+    applyTheme(state.settings.theme);
+  }, [state.settings.theme]);
+  useEffect(() => {
+    let unsubscribe: () => void = () => undefined;
+    void desktop
+      .onNavigate((destination) => {
+        if (navigation.some((item) => item.id === destination)) setPage(destination as PageId);
+      })
+      .then((value) => {
+        unsubscribe = value;
+      });
+    return () => unsubscribe();
+  }, [setPage]);
+  const content = {
+    overview: (
+      <OverviewPage
+        state={state}
+        recentSnapshots={recent.data ?? []}
+        onNavigate={setPage}
+        onRefresh={refresh}
+      />
+    ),
+    weather: <WeatherPage forecast={state.forecast} />,
+    timeline: <TimelinePage />,
+    diagnosis: <DiagnosisPage diagnosis={state.diagnosis} activities={state.activities} />,
+    router: <RouterPage />,
+    reports: <ReportsPage />,
+    assistant: <AssistantPage state={state} />,
+    settings: (
+      <SettingsPage initial={state.settings} version={state.app_version} onSaved={refresh} />
+    ),
+  }[page];
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <Brand />
+        <nav className="nav" aria-label="Main navigation">
+          {navigation.map(({ id, label, icon: Icon }) => (
+            <button
+              aria-current={page === id ? "page" : undefined}
+              className={`nav-button ${page === id ? "active" : ""}`}
+              onClick={() => setPage(id)}
+              key={id}
+            >
+              <Icon aria-hidden="true" size={16} />
+              <span>{label}</span>
+              {id === "router" && !state.router_configured && (
+                <small className="nav-note">Optional</small>
+              )}
+              {id === "assistant" && !state.ai_configured && (
+                <small className="nav-note">Off</small>
+              )}
+            </button>
+          ))}
+        </nav>
+        <footer className="sidebar-footer">
+          <strong>Local monitoring</strong>
+          <span>No account · No telemetry</span>
+        </footer>
+      </aside>
+      <main className="main-region">
+        <Suspense fallback={<div className="page section-loading">Opening local view…</div>}>
+          {content}
+        </Suspense>
+      </main>
+    </div>
+  );
+}
+
+export function ZodyarkApp() {
+  const client = useQueryClient();
+  const setPage = useUiStore((store) => store.setPage);
+  const bootstrap = useQuery({ queryKey: ["bootstrap"], queryFn: desktop.bootstrap });
+  const complete = useMutation({
+    mutationFn: ({
+      settings,
+      destination,
+    }: {
+      settings: BootstrapState["settings"];
+      destination?: "router" | "assistant";
+    }) => desktop.updateSettings(settings).then(() => destination),
+    onSuccess: (destination) => {
+      if (destination) setPage(destination);
+      void bootstrap.refetch();
+    },
+  });
+  useEffect(() => {
+    let stopSnapshot: () => void = () => undefined;
+    let stopForecast: () => void = () => undefined;
+    void desktop
+      .onSnapshot((snapshot: NetworkSnapshot) => {
+        client.setQueryData<BootstrapState>(["bootstrap"], (current) =>
+          current ? { ...current, snapshot } : current,
+        );
+      })
+      .then((stop) => {
+        stopSnapshot = stop;
+      });
+    void desktop
+      .onForecast((forecast: Forecast) => {
+        client.setQueryData<BootstrapState>(["bootstrap"], (current) =>
+          current ? { ...current, forecast } : current,
+        );
+      })
+      .then((stop) => {
+        stopForecast = stop;
+      });
+    return () => {
+      stopSnapshot();
+      stopForecast();
+    };
+  }, [client]);
+  if (bootstrap.isLoading)
+    return (
+      <div className="loading-screen">
+        <div className="loading-lockup">
+          <Brand />
+          <span>Starting local monitoring…</span>
+        </div>
+      </div>
+    );
+  if (bootstrap.isError || !bootstrap.data)
+    return (
+      <div className="loading-screen">
+        <InlineError
+          error={bootstrap.error ?? new Error("Zodyark could not load its local state.")}
+          retry={() => void bootstrap.refetch()}
+        />
+      </div>
+    );
+  const compact = new URLSearchParams(window.location.search).get("window") === "compact";
+  if (compact)
+    return <CompactPanel state={bootstrap.data} refresh={() => void bootstrap.refetch()} />;
+  if (!bootstrap.data.settings.onboarding_complete)
+    return (
+      <Onboarding
+        initialSettings={bootstrap.data.settings}
+        saving={complete.isPending}
+        onComplete={(settings, destination) => complete.mutate({ settings, destination })}
+      />
+    );
+  return <FullApp state={bootstrap.data} refresh={() => void bootstrap.refetch()} />;
+}

@@ -1,0 +1,98 @@
+//! Isolated native integrations that do not belong in the portable domain core.
+
+use keyring::Entry;
+use thiserror::Error;
+
+const SERVICE: &str = "xyz.temidayo.zodyark";
+
+#[derive(Debug, Error)]
+pub enum SecretError {
+    #[error("native credential store failed: {0}")]
+    Store(String),
+}
+
+pub struct NativeSecretStore;
+
+impl NativeSecretStore {
+    pub fn set(reference: &str, secret: &str) -> Result<(), SecretError> {
+        Entry::new(SERVICE, reference)
+            .map_err(|error| SecretError::Store(error.to_string()))?
+            .set_password(secret)
+            .map_err(|error| SecretError::Store(error.to_string()))
+    }
+
+    pub fn get(reference: &str) -> Result<Option<String>, SecretError> {
+        let entry = Entry::new(SERVICE, reference)
+            .map_err(|error| SecretError::Store(error.to_string()))?;
+        match entry.get_password() {
+            Ok(secret) => Ok(Some(secret)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(error) => Err(SecretError::Store(error.to_string())),
+        }
+    }
+
+    pub fn delete(reference: &str) -> Result<(), SecretError> {
+        let entry = Entry::new(SERVICE, reference)
+            .map_err(|error| SecretError::Store(error.to_string()))?;
+        match entry.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(error) => Err(SecretError::Store(error.to_string())),
+        }
+    }
+}
+
+/// Redacts secrets and common credential-bearing fields before logging or export.
+#[must_use]
+pub fn redact_sensitive(input: &str) -> String {
+    let mut output = input.to_string();
+    for marker in [
+        "authorization",
+        "api_key",
+        "api-key",
+        "password",
+        "cookie",
+        "set-cookie",
+        "router_session",
+    ] {
+        output = redact_after_marker(&output, marker);
+    }
+    output
+}
+
+fn redact_after_marker(input: &str, marker: &str) -> String {
+    let lower = input.to_ascii_lowercase();
+    let mut output = input.to_string();
+    let mut offset = 0;
+    while let Some(relative) = lower[offset..].find(marker) {
+        let start = offset + relative + marker.len();
+        let tail = &input[start..];
+        let separator = tail
+            .find([':', '='])
+            .map_or(start, |index| start + index + 1);
+        let end = input[separator..]
+            .find([',', '&', '\n', '\r', '"'])
+            .map_or(input.len(), |index| separator + index);
+        if separator < end {
+            output.replace_range(separator..end, "[REDACTED]");
+        }
+        offset = end.max(start + 1);
+        if offset >= lower.len() {
+            break;
+        }
+    }
+    output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn common_secrets_are_removed() {
+        let source = "authorization: Bearer abc123\npassword=hunter2&safe=yes";
+        let sanitized = redact_sensitive(source);
+        assert!(!sanitized.contains("abc123"));
+        assert!(!sanitized.contains("hunter2"));
+        assert!(sanitized.contains("safe=yes"));
+    }
+}

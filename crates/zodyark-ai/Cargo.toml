@@ -1,0 +1,25 @@
+[package]
+name = "zodyark-ai"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+ts-rs.workspace = true
+url.workspace = true
+uuid.workspace = true
+zodyark-core = { path = "../zodyark-core" }
+
+[dev-dependencies]
+proptest = "1"
+
+[lints]
+workspace = true

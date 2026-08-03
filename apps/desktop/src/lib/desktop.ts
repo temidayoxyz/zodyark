@@ -1,0 +1,198 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import type {
+  AiProfile,
+  AiContext,
+  AiPayloadPreview,
+  AiResponse,
+  AppSettings,
+  BootstrapState,
+  ConnectionTestResult,
+  Diagnosis,
+  Forecast,
+  NetworkSnapshot,
+  RouterProfile,
+} from "../types-generated/contracts";
+
+const isTauri = () => "__TAURI_INTERNALS__" in window;
+
+const now = new Date().toISOString();
+const developmentBootstrap: BootstrapState = {
+  settings: {
+    onboarding_complete: false,
+    monitoring_profile: "balanced",
+    start_at_login: false,
+    outage_notifications: true,
+    forecast_warnings: true,
+    keep_running_on_close: true,
+    retention_days: 30,
+    theme: "system",
+    debug_logging: false,
+  },
+  monitoring_status: "running",
+  snapshot: {
+    observed_at: now,
+    network_profile_id: null,
+    session_id: null,
+    online: true,
+    interface_kind: "wifi",
+    interface_label: "Development preview",
+    ipv4_available: true,
+    ipv6_available: false,
+    latency_ms: 34,
+    latency_p95_ms: 47,
+    jitter_ms: 6,
+    packet_loss_percent: 0.4,
+    dns_latency_ms: 23,
+    http_latency_ms: 118,
+    download_mbps: null,
+    upload_mbps: null,
+    loaded_latency_ms: null,
+    raw_health_score: 86,
+    health_score: 84,
+    condition: "good",
+    confidence: "high",
+    sample_quality: {
+      successful_samples: 8,
+      attempted_samples: 9,
+      independent_targets: 3,
+      methods: ["development_preview"],
+    },
+  },
+  diagnosis: {
+    id: "development-preview",
+    created_at: now,
+    diagnosis_type: "healthy",
+    severity: "information",
+    confidence: 0.86,
+    title: "Your connection is stable",
+    explanation:
+      "Independent checks agree and no current measurement is outside the usability thresholds.",
+    evidence: [],
+    recommendations: [],
+    is_active: false,
+    contributing_factors: [],
+    limitation: "Development preview data is visible only outside packaged production builds.",
+  },
+  forecast: {
+    generated_at: now,
+    readiness: "learning",
+    relevant_days: 0,
+    windows: Array.from({ length: 6 }, (_, index) => ({
+      starts_at: new Date(Date.now() + index * 30 * 60_000).toISOString(),
+      ends_at: new Date(Date.now() + (index + 1) * 30 * 60_000).toISOString(),
+      expected_score: null,
+      expected_condition: "unknown",
+      poor_connection_probability: 0,
+      confidence: 0.1,
+      likely_causes: [],
+      expected_ranges: {
+        score: { low: null, high: null },
+        latency_ms: { low: null, high: null },
+        jitter_ms: { low: null, high: null },
+        packet_loss_percent: { low: null, high: null },
+        download_mbps: { low: null, high: null },
+      },
+      comparable_period_count: 0,
+      label: "Learning this network",
+      algorithm_version: "internet-weather-v1",
+    })),
+    best_window_start: null,
+    disclosure: "Zodyark is learning this network. Forecasts become available after 24 hours.",
+  },
+  activities: ["web_browsing", "video_meeting", "gaming", "hd_streaming", "large_download"].map(
+    (activity) => ({
+      activity: activity as BootstrapState["activities"][number]["activity"],
+      score: activity === "large_download" ? null : 78,
+      condition: activity === "large_download" ? "unknown" : "good",
+      confidence: "medium",
+      limiting_factors:
+        activity === "large_download"
+          ? [
+              {
+                metric: "throughput",
+                explanation: "Limited estimate. Run a connection test for a more complete result.",
+                observed_value: null,
+              },
+            ]
+          : [],
+      observed_at: now,
+      throughput_measured: false,
+    }),
+  ),
+  ai_configured: false,
+  router_configured: false,
+  app_version: "1.0.0-dev",
+};
+
+async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  if (isTauri()) return invoke<T>(command, args);
+  if (!import.meta.env.DEV) throw new Error("Zodyark requires its signed desktop runtime.");
+  const fallbacks: Record<string, unknown> = {
+    get_bootstrap_state: developmentBootstrap,
+    get_current_snapshot: developmentBootstrap.snapshot,
+    get_forecast: developmentBootstrap.forecast,
+    list_routers: [],
+    list_ai_profiles: [],
+    query_history: [],
+    query_diagnoses: [developmentBootstrap.diagnosis],
+  };
+  if (command === "update_settings") {
+    developmentBootstrap.settings = args?.settings as AppSettings;
+    return developmentBootstrap.settings as T;
+  }
+  if (command === "run_connection_test")
+    return {
+      completed_at: now,
+      online: true,
+      latency_ms: 34,
+      jitter_ms: 6,
+      failed_request_percent: 0,
+      dns_latency_ms: 23,
+      download_mbps: null,
+      upload_mbps: null,
+      loaded_latency_ms: null,
+      duration_ms: 850,
+      bytes_transferred: 320,
+      provider: "Development preview",
+      route: "IPv4",
+      note: "Throughput remains unmeasured until a provider is configured.",
+    } as T;
+  return fallbacks[command] as T;
+}
+
+export const desktop = {
+  bootstrap: () => call<BootstrapState>("get_bootstrap_state"),
+  updateSettings: (settings: AppSettings) => call<AppSettings>("update_settings", { settings }),
+  pause: () => call<void>("pause_monitoring"),
+  resume: () => call<void>("resume_monitoring"),
+  runTest: () => call<ConnectionTestResult>("run_connection_test"),
+  history: (from: string, to: string, maxPoints = 1500) =>
+    call<NetworkSnapshot[]>("query_history", { query: { from, to, max_points: maxPoints } }),
+  diagnoses: (from: string, to: string, maxPoints = 100) =>
+    call<Diagnosis[]>("query_diagnoses", { query: { from, to, max_points: maxPoints } }),
+  forecast: () => call<Forecast>("get_forecast"),
+  routers: () => call<RouterProfile[]>("list_routers"),
+  aiProfiles: () => call<AiProfile[]>("list_ai_profiles"),
+  saveAiProfile: (profile: AiProfile, apiKey?: string) =>
+    call<AiProfile>("save_ai_profile", { input: { profile, api_key: apiKey ?? null } }),
+  deleteAiProfile: (id: string) => call<void>("delete_ai_profile", { id }),
+  previewAi: (profile: AiProfile, context: AiContext) =>
+    call<AiPayloadPreview>("preview_ai_payload", { profile, context }),
+  askAi: (profileId: string, context: AiContext) =>
+    call<AiResponse>("ask_ai", { profileId, context }),
+  clearHistory: () => call<void>("clear_history"),
+  exportReport: (request: Record<string, unknown>) => call<string>("export_report", { request }),
+  onSnapshot: (handler: (snapshot: NetworkSnapshot) => void) =>
+    isTauri()
+      ? listen<NetworkSnapshot>("zodyark://snapshot", (event) => handler(event.payload))
+      : Promise.resolve(() => undefined),
+  onForecast: (handler: (forecast: Forecast) => void) =>
+    isTauri()
+      ? listen<Forecast>("zodyark://forecast", (event) => handler(event.payload))
+      : Promise.resolve(() => undefined),
+  onNavigate: (handler: (page: string) => void) =>
+    isTauri()
+      ? listen<string>("zodyark://navigate", (event) => handler(event.payload))
+      : Promise.resolve(() => undefined),
+};

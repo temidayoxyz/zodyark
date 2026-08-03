@@ -1,0 +1,52 @@
+[package]
+name = "zodyark-desktop"
+default-run = "zodyark-desktop"
+version.workspace = true
+description = "Know what your internet is doing."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "zodyark_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+ts-rs.workspace = true
+uuid.workspace = true
+zodyark-ai = { path = "../../../crates/zodyark-ai" }
+zodyark-core = { path = "../../../crates/zodyark-core" }
+zodyark-diagnostics = { path = "../../../crates/zodyark-diagnostics" }
+zodyark-forecast = { path = "../../../crates/zodyark-forecast" }
+zodyark-platform = { path = "../../../crates/zodyark-platform" }
+zodyark-probes = { path = "../../../crates/zodyark-probes" }
+zodyark-reports = { path = "../../../crates/zodyark-reports" }
+zodyark-router = { path = "../../../crates/zodyark-router" }
+zodyark-storage = { path = "../../../crates/zodyark-storage" }
+
+[features]
+default = []
+dev-simulator = ["dep:zodyark-test-support"]
+
+[dependencies.zodyark-test-support]
+path = "../../../crates/zodyark-test-support"
+optional = true
+
+[lints]
+workspace = true

@@ -1,0 +1,13 @@
+[package]
+name = "zodyark-test-support"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono.workspace = true
+zodyark-core = { path = "../zodyark-core" }
+
+[lints]
+workspace = true

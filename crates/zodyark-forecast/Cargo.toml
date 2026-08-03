@@ -1,0 +1,19 @@
+[package]
+name = "zodyark-forecast"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono.workspace = true
+serde.workspace = true
+ts-rs.workspace = true
+zodyark-core = { path = "../zodyark-core" }
+zodyark-diagnostics = { path = "../zodyark-diagnostics" }
+
+[dev-dependencies]
+proptest = "1"
+
+[lints]
+workspace = true

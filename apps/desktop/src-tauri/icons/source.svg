@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Zodyark">
+  <rect width="512" height="512" rx="112" fill="#171917"/>
+  <path d="M379 148a169 169 0 1 0 30 172" fill="none" stroke="#C7F24B" stroke-width="36" stroke-linecap="round"/>
+  <path d="M390 172c33 31 50 66 53 106" fill="none" stroke="#F4F5F0" stroke-width="18" stroke-linecap="round"/>
+  <circle cx="145" cy="159" r="19" fill="#F4F5F0"/>
+  <circle cx="124" cy="321" r="15" fill="#C7F24B"/>
+  <circle cx="351" cy="378" r="19" fill="#F4F5F0"/>
+</svg>
