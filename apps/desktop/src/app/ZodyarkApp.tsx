@@ -4,6 +4,7 @@ import {
   ChartNoAxesCombined,
   CloudSun,
   FileText,
+  Gauge,
   HeartPulse,
   Router,
   Settings,
@@ -27,6 +28,9 @@ import { CompactPanel } from "../windows/compact/CompactPanel";
 const TimelinePage = lazy(() =>
   import("../features/timeline/TimelinePage").then((module) => ({ default: module.TimelinePage })),
 );
+const UsagePage = lazy(() =>
+  import("../features/usage/UsagePage").then((module) => ({ default: module.UsagePage })),
+);
 const ReportsPage = lazy(() =>
   import("../features/reports/ReportsPage").then((module) => ({ default: module.ReportsPage })),
 );
@@ -40,6 +44,7 @@ const navigation: { id: PageId; label: string; icon: LucideIcon }[] = [
   { id: "overview", label: "Overview", icon: HeartPulse },
   { id: "weather", label: "Internet Weather", icon: CloudSun },
   { id: "timeline", label: "Timeline", icon: ChartNoAxesCombined },
+  { id: "usage", label: "Data usage", icon: Gauge },
   { id: "diagnosis", label: "Diagnosis", icon: Stethoscope },
   { id: "router", label: "Router", icon: Router },
   { id: "reports", label: "Reports", icon: FileText },
@@ -85,6 +90,7 @@ function FullApp({ state, refresh }: { state: BootstrapState; refresh: () => voi
     ),
     weather: <WeatherPage forecast={state.forecast} />,
     timeline: <TimelinePage />,
+    usage: <UsagePage />,
     diagnosis: <DiagnosisPage diagnosis={state.diagnosis} activities={state.activities} />,
     router: <RouterPage />,
     reports: <ReportsPage />,
@@ -116,10 +122,6 @@ function FullApp({ state, refresh }: { state: BootstrapState; refresh: () => voi
             </button>
           ))}
         </nav>
-        <footer className="sidebar-footer">
-          <strong>Local monitoring</strong>
-          <span>No account · No telemetry</span>
-        </footer>
       </aside>
       <main className="main-region">
         <Suspense fallback={<div className="page section-loading">Opening local view…</div>}>

@@ -8,7 +8,7 @@ use sqlx::{
 use std::{path::Path, str::FromStr};
 use thiserror::Error;
 use zodyark_ai::AiProfile;
-use zodyark_core::{AppSettings, NetworkSnapshot};
+use zodyark_core::{AppSettings, NetworkSnapshot, UsageSample, UsageSourceKind};
 use zodyark_diagnostics::Diagnosis;
 use zodyark_forecast::Forecast;
 use zodyark_router::RouterProfile;
@@ -19,10 +19,18 @@ pub enum StorageError {
     Sqlx(#[from] sqlx::Error),
     #[error("stored data could not be decoded: {0}")]
     Decode(#[from] serde_json::Error),
+    #[error("stored timestamp could not be decoded: {0}")]
+    Timestamp(String),
     #[error("database migration failed: {0}")]
     Migration(#[from] sqlx::migrate::MigrateError),
     #[error("database path is not valid UTF-8")]
     InvalidPath,
+}
+
+fn parse_storage_time(value: &str) -> Result<DateTime<Utc>, StorageError> {
+    DateTime::parse_from_rfc3339(value)
+        .map(|time| time.with_timezone(&Utc))
+        .map_err(|error| StorageError::Timestamp(error.to_string()))
 }
 
 #[derive(Clone)]
@@ -206,6 +214,66 @@ impl Storage {
             .collect()
     }
 
+    fn usage_kind_label(kind: UsageSourceKind) -> String {
+        serde_json::to_value(kind)
+            .ok()
+            .and_then(|value| value.as_str().map(str::to_string))
+            .unwrap_or_else(|| "local_interface".into())
+    }
+
+    /// Adds hourly deltas into the stored hour buckets. Repeated flushes of
+    /// the same hour accumulate rather than overwrite.
+    pub async fn record_usage_samples(&self, samples: &[UsageSample]) -> Result<(), StorageError> {
+        let mut transaction = self.pool.begin().await?;
+        for sample in samples {
+            sqlx::query(
+                "INSERT INTO usage_samples (bucket_start, source_kind, source_id, rx_bytes, tx_bytes) \
+                 VALUES (?, ?, ?, ?, ?) \
+                 ON CONFLICT(bucket_start, source_kind, source_id) DO UPDATE SET \
+                 rx_bytes = rx_bytes + excluded.rx_bytes, tx_bytes = tx_bytes + excluded.tx_bytes",
+            )
+            .bind(sample.bucket_start.to_rfc3339())
+            .bind(Self::usage_kind_label(sample.kind))
+            .bind(&sample.source_id)
+            .bind(i64::try_from(sample.rx_bytes).unwrap_or(i64::MAX))
+            .bind(i64::try_from(sample.tx_bytes).unwrap_or(i64::MAX))
+            .execute(&mut *transaction)
+            .await?;
+        }
+        transaction.commit().await?;
+        Ok(())
+    }
+
+    pub async fn query_usage(
+        &self,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<Vec<UsageSample>, StorageError> {
+        let rows = sqlx::query(
+            "SELECT bucket_start, source_kind, source_id, rx_bytes, tx_bytes FROM usage_samples \
+             WHERE bucket_start >= ? AND bucket_start <= ? ORDER BY bucket_start ASC LIMIT 200000",
+        )
+        .bind(from.to_rfc3339())
+        .bind(to.to_rfc3339())
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|row| {
+                let bucket_start: String = row.try_get("bucket_start")?;
+                let kind: String = row.try_get("source_kind")?;
+                Ok(UsageSample {
+                    bucket_start: parse_storage_time(&bucket_start)?,
+                    kind: serde_json::from_value::<UsageSourceKind>(serde_json::Value::String(
+                        kind,
+                    ))?,
+                    source_id: row.try_get("source_id")?,
+                    rx_bytes: u64::try_from(row.try_get::<i64, _>("rx_bytes")?).unwrap_or(0),
+                    tx_bytes: u64::try_from(row.try_get::<i64, _>("tx_bytes")?).unwrap_or(0),
+                })
+            })
+            .collect()
+    }
+
     pub async fn enforce_retention(&self, retention_days: u16) -> Result<u64, StorageError> {
         let cutoff =
             (Utc::now() - Duration::days(i64::from(retention_days.clamp(1, 3650)))).to_rfc3339();
@@ -228,6 +296,19 @@ impl Storage {
         Ok(snapshots + diagnoses)
     }
 
+    /// Prunes measured data-usage history on its own, longer retention window
+    /// so yearly views keep a full year of hourly buckets.
+    pub async fn enforce_usage_retention(&self, retention_days: u16) -> Result<u64, StorageError> {
+        let cutoff =
+            (Utc::now() - Duration::days(i64::from(retention_days.clamp(1, 3650)))).to_rfc3339();
+        let deleted = sqlx::query("DELETE FROM usage_samples WHERE bucket_start < ?")
+            .bind(&cutoff)
+            .execute(&self.pool)
+            .await?
+            .rows_affected();
+        Ok(deleted)
+    }
+
     pub async fn clear_history(&self) -> Result<(), StorageError> {
         let mut transaction = self.pool.begin().await?;
         sqlx::query("DELETE FROM forecast_outcomes")
@@ -246,6 +327,9 @@ impl Storage {
             .execute(&mut *transaction)
             .await?;
         sqlx::query("DELETE FROM app_events")
+            .execute(&mut *transaction)
+            .await?;
+        sqlx::query("DELETE FROM usage_samples")
             .execute(&mut *transaction)
             .await?;
         transaction.commit().await?;
@@ -281,6 +365,92 @@ mod tests {
         };
         database.save_settings(&settings).await?;
         assert_eq!(database.load_settings().await?, settings);
+        Ok(())
+    }
+
+    fn usage_sample(
+        bucket_start: DateTime<Utc>,
+        kind: UsageSourceKind,
+        source_id: &str,
+        rx_bytes: u64,
+    ) -> UsageSample {
+        UsageSample {
+            bucket_start,
+            kind,
+            source_id: source_id.into(),
+            rx_bytes,
+            tx_bytes: rx_bytes / 4,
+        }
+    }
+
+    #[tokio::test]
+    async fn usage_samples_accumulate_and_round_trip() -> Result<(), StorageError> {
+        let database = Storage::in_memory().await?;
+        let hour = Utc::now().to_rfc3339();
+        let bucket = parse_storage_time(&hour)?;
+        let first = usage_sample(bucket, UsageSourceKind::LocalInterface, "Wi-Fi", 1_000);
+        database
+            .record_usage_samples(std::slice::from_ref(&first))
+            .await?;
+        // A second flush within the same hour adds into the stored bucket.
+        let second = usage_sample(bucket, UsageSourceKind::LocalInterface, "Wi-Fi", 500);
+        database
+            .record_usage_samples(std::slice::from_ref(&second))
+            .await?;
+        let router = usage_sample(bucket, UsageSourceKind::RouterWan, "wan", 9_000);
+        database
+            .record_usage_samples(std::slice::from_ref(&router))
+            .await?;
+        let samples = database
+            .query_usage(bucket - Duration::hours(1), bucket + Duration::hours(1))
+            .await?;
+        assert_eq!(samples.len(), 2);
+        let local = samples
+            .iter()
+            .find(|sample| sample.kind == UsageSourceKind::LocalInterface);
+        assert_eq!(local.map(|sample| sample.rx_bytes), Some(1_500));
+        let wan = samples
+            .iter()
+            .find(|sample| sample.kind == UsageSourceKind::RouterWan);
+        assert_eq!(wan.map(|sample| sample.tx_bytes), Some(2_250));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn usage_retention_prunes_only_old_buckets() -> Result<(), StorageError> {
+        let database = Storage::in_memory().await?;
+        let old = Utc::now() - Duration::days(400);
+        let recent = Utc::now();
+        database
+            .record_usage_samples(&[
+                usage_sample(old, UsageSourceKind::LocalInterface, "eth0", 10),
+                usage_sample(recent, UsageSourceKind::LocalInterface, "eth0", 20),
+            ])
+            .await?;
+        let deleted = database.enforce_usage_retention(365).await?;
+        assert!(deleted >= 1);
+        let remaining = database
+            .query_usage(Utc::now() - Duration::days(500), Utc::now())
+            .await?;
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].rx_bytes, 20);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn clear_history_removes_usage_samples() -> Result<(), StorageError> {
+        let database = Storage::in_memory().await?;
+        let sample = usage_sample(Utc::now(), UsageSourceKind::RouterWan, "wan", 100);
+        database
+            .record_usage_samples(std::slice::from_ref(&sample))
+            .await?;
+        database.clear_history().await?;
+        assert!(
+            database
+                .query_usage(Utc::now() - Duration::days(1), Utc::now())
+                .await?
+                .is_empty()
+        );
         Ok(())
     }
 }

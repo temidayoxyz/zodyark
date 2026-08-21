@@ -83,6 +83,54 @@ fn redact_after_marker(input: &str, marker: &str) -> String {
     output
 }
 
+/// Cumulative byte counters for one network interface.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InterfaceCounters {
+    /// Operating-system interface name, such as `Ethernet` or `Wi-Fi`.
+    pub name: String,
+    pub rx_total: u64,
+    pub tx_total: u64,
+}
+
+/// Reads cumulative network-interface byte counters from the operating system.
+/// Counters are monotonic since boot; callers compute deltas themselves.
+pub trait InterfaceCounterReader: Send + Sync {
+    fn read_counters(&self) -> Vec<InterfaceCounters>;
+}
+
+/// Cross-platform reader backed by `sysinfo`. Loopback interfaces are excluded;
+/// virtual adapters (Hyper-V, WSL, VPN tunnels) stay visible so their traffic
+/// is never silently merged or hidden.
+pub struct SysinfoCounterReader;
+
+impl SysinfoCounterReader {
+    #[must_use]
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+impl Default for SysinfoCounterReader {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl InterfaceCounterReader for SysinfoCounterReader {
+    fn read_counters(&self) -> Vec<InterfaceCounters> {
+        let networks = sysinfo::Networks::new_with_refreshed_list();
+        networks
+            .iter()
+            .filter(|(name, _)| !name.to_lowercase().contains("loopback"))
+            .map(|(name, data)| InterfaceCounters {
+                name: name.clone(),
+                rx_total: data.total_received(),
+                tx_total: data.total_transmitted(),
+            })
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -94,5 +142,17 @@ mod tests {
         assert!(!sanitized.contains("abc123"));
         assert!(!sanitized.contains("hunter2"));
         assert!(sanitized.contains("safe=yes"));
+    }
+
+    #[test]
+    fn interface_counters_are_readable_and_loopback_free() {
+        let counters = SysinfoCounterReader::new().read_counters();
+        assert!(
+            counters
+                .iter()
+                .all(|counter| !counter.name.to_lowercase().contains("loopback"))
+        );
+        // At least one adapter exists on any machine that runs the test suite.
+        assert!(!counters.is_empty());
     }
 }

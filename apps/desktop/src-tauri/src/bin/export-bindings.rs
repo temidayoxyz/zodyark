@@ -6,11 +6,13 @@ use zodyark_ai::{AiContext, AiPayloadPreview, AiProfile, AiResponse, ApiStyle, C
 use zodyark_core::{
     ActivityKind, ActivitySuitability, AppError, AppSettings, ConfidenceLevel, ConnectionCondition,
     ErrorCategory, InterfaceKind, LimitingFactor, MonitoringProfile, NetworkSnapshot,
-    SampleQuality, SuitabilityCondition, ThemePreference,
+    SampleQuality, SuitabilityCondition, ThemePreference, UsageBucket, UsagePeriod,
+    UsageQuotaBasis, UsageQuotaProgress, UsageReport, UsageSample, UsageSourceKind,
+    UsageSourceSummary, UsageTotals,
 };
 use zodyark_desktop_lib::{
-    BootstrapState, ConnectionTestResult, ExportFormat, ExportRequest, HistoryQuery,
-    MonitoringStatus,
+    BootstrapState, ConnectionTestResult, ExportFormat, ExportRequest, HistoryQuery, LiveUsage,
+    MonitoringStatus, UsageQuery,
 };
 use zodyark_diagnostics::{
     Diagnosis, DiagnosisEvidence, DiagnosisType, EvidenceValue, Recommendation, RecommendationRisk,
@@ -20,7 +22,7 @@ use zodyark_forecast::{
     ExpectedMetricRanges, Forecast, ForecastReadiness, ForecastWindow, MetricRange,
 };
 use zodyark_reports::{ReportKind, ReportOptions};
-use zodyark_router::{RouterCapability, RouterProfile};
+use zodyark_router::{RouterCapability, RouterDeviceUsage, RouterProfile};
 
 fn add<T: TS>(output: &mut String, config: &Config) {
     output.push_str("export ");
@@ -61,6 +63,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     add::<BootstrapState>(&mut output, &config);
     add::<HistoryQuery>(&mut output, &config);
     add::<ConnectionTestResult>(&mut output, &config);
+    add::<UsageSourceKind>(&mut output, &config);
+    add::<UsageSample>(&mut output, &config);
+    add::<UsagePeriod>(&mut output, &config);
+    add::<UsageTotals>(&mut output, &config);
+    add::<UsageSourceSummary>(&mut output, &config);
+    add::<UsageBucket>(&mut output, &config);
+    add::<UsageQuotaBasis>(&mut output, &config);
+    add::<UsageQuotaProgress>(&mut output, &config);
+    add::<UsageReport>(&mut output, &config);
+    add::<UsageQuery>(&mut output, &config);
+    add::<LiveUsage>(&mut output, &config);
     add::<ApiStyle>(&mut output, &config);
     add::<CustomHeader>(&mut output, &config);
     add::<AiProfile>(&mut output, &config);
@@ -68,6 +81,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     add::<AiPayloadPreview>(&mut output, &config);
     add::<AiResponse>(&mut output, &config);
     add::<RouterCapability>(&mut output, &config);
+    add::<RouterDeviceUsage>(&mut output, &config);
     add::<RouterProfile>(&mut output, &config);
     add::<ReportKind>(&mut output, &config);
     add::<ReportOptions>(&mut output, &config);

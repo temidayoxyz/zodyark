@@ -172,6 +172,23 @@ export type AppSettings = {
   retention_days: number;
   theme: ThemePreference;
   debug_logging: boolean;
+  /**
+   * Count bytes transferred by this computer. Purely local.
+   */
+  usage_tracking_enabled: boolean;
+  /**
+   * Poll the router's WAN byte counters over UPnP for whole-network usage.
+   */
+  router_usage_polling_enabled: boolean;
+  /**
+   * Retention for hourly usage history, kept independently of probe history
+   * so yearly views remain possible (default keeps a year plus cushion).
+   */
+  usage_retention_days: number;
+  /**
+   * Optional monthly data cap for the quota indicator, in gibibytes.
+   */
+  monthly_data_cap_gib: number | null;
 };
 export type BootstrapState = {
   settings: AppSettings;
@@ -200,6 +217,74 @@ export type ConnectionTestResult = {
   provider: string;
   route: string;
   note: string;
+};
+export type UsageSourceKind = "local_interface" | "router_wan" | "router_device";
+export type UsageSample = {
+  /**
+   * Hour-aligned UTC timestamp.
+   */
+  bucket_start: string;
+  kind: UsageSourceKind;
+  /**
+   * Stable source identifier: interface name, `wan`, or a device address.
+   */
+  source_id: string;
+  rx_bytes: number;
+  tx_bytes: number;
+};
+export type UsagePeriod = "daily" | "weekly" | "monthly" | "yearly";
+export type UsageTotals = { rx_bytes: number; tx_bytes: number };
+export type UsageSourceSummary = {
+  kind: UsageSourceKind;
+  source_id: string;
+  rx_bytes: number;
+  tx_bytes: number;
+  last_seen_at: string | null;
+};
+export type UsageBucket = {
+  /**
+   * UTC start of the local-calendar period.
+   */
+  start: string;
+  rx_bytes: number;
+  tx_bytes: number;
+  /**
+   * Distinct hours with any recorded sample.
+   */
+  covered_hours: number;
+  /**
+   * Hours of this bucket that intersect the reporting range.
+   */
+  expected_hours: number;
+};
+export type UsageQuotaBasis = "router_wan" | "local_only";
+export type UsageQuotaProgress = {
+  cap_bytes: number;
+  used_bytes: number;
+  period_start: string;
+  period_end: string;
+  basis: UsageQuotaBasis;
+};
+export type UsageReport = {
+  period: UsagePeriod;
+  from: string;
+  to: string;
+  buckets: Array<UsageBucket>;
+  totals: UsageTotals;
+  sources: Array<UsageSourceSummary>;
+  quota: UsageQuotaProgress | null;
+};
+export type UsageQuery = { period: UsagePeriod; from: string; to: string };
+export type LiveUsage = {
+  generated_at: string;
+  /**
+   * Stored totals for the current local calendar day.
+   */
+  today: UsageTotals;
+  /**
+   * Totals attributed since the application started.
+   */
+  session: UsageTotals;
 };
 export type ApiStyle =
   | "open_ai_responses"
@@ -260,7 +345,18 @@ export type RouterCapability =
   | "connected_device_count"
   | "temperature"
   | "restart_detection"
-  | "alignment";
+  | "alignment"
+  | "wan_byte_totals"
+  | "per_device_traffic";
+export type RouterDeviceUsage = {
+  /**
+   * Stable device identifier, typically a MAC address.
+   */
+  id: string;
+  label: string | null;
+  rx_total: number;
+  tx_total: number;
+};
 export type RouterProfile = {
   id: string;
   display_name: string;

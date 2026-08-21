@@ -2,6 +2,20 @@
 
 All notable changes to Zodyark are documented here.
 
+## [1.1.0] - 2026-08-21
+
+### Added
+
+- Data usage tracking: per-adapter byte counters sampled while the app runs, accumulated into hourly buckets, with daily, weekly, monthly, and yearly views and an accessible data table.
+- Optional monthly data cap (GiB) with a progress indicator; household basis is preferred when router totals are available.
+- Experimental, credential-free UPnP IGD adapter that reads a router's WAN byte counters so whole-network usage (phones and other devices combined) appears alongside this computer's usage. Off by default.
+- Per-device traffic capability (`PerDeviceTraffic`) and data model, ready for hardware-verified vendor adapters; capture checklist for carrier CPEs such as the Airtel ODU under `fixtures/routers/airtel-odu/`.
+- Usage history retention independent of snapshot retention (default 400 days) so yearly views keep a full year; “Clear local history” now also deletes measured usage.
+
+### Changed
+
+- Retention enforcement now actually runs (startup and daily); previously the pruning routine existed but was never invoked.
+
 ## [1.0.0] - 2026-08-03
 
 ### Added

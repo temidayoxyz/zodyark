@@ -5,6 +5,7 @@ export type PageId =
   | "overview"
   | "weather"
   | "timeline"
+  | "usage"
   | "diagnosis"
   | "router"
   | "reports"

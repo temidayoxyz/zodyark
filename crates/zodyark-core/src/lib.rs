@@ -1,6 +1,6 @@
 //! Pure domain types and deterministic scoring for Zodyark.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Datelike, DurationRound, FixedOffset, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fmt::Write as _};
@@ -581,6 +581,14 @@ pub enum ThemePreference {
     Dark,
 }
 
+fn default_usage_tracking_enabled() -> bool {
+    true
+}
+
+fn default_usage_retention_days() -> u16 {
+    400
+}
+
 /// User-controlled, privacy-preserving settings. Secrets are intentionally absent.
 #[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq)]
 pub struct AppSettings {
@@ -593,6 +601,19 @@ pub struct AppSettings {
     pub retention_days: u16,
     pub theme: ThemePreference,
     pub debug_logging: bool,
+    /// Count bytes transferred by this computer. Purely local.
+    #[serde(default = "default_usage_tracking_enabled")]
+    pub usage_tracking_enabled: bool,
+    /// Poll the router's WAN byte counters over `UPnP` for whole-network usage.
+    #[serde(default)]
+    pub router_usage_polling_enabled: bool,
+    /// Retention for hourly usage history, kept independently of probe history
+    /// so yearly views remain possible (default keeps a year plus cushion).
+    #[serde(default = "default_usage_retention_days")]
+    pub usage_retention_days: u16,
+    /// Optional monthly data cap for the quota indicator, in gibibytes.
+    #[serde(default)]
+    pub monthly_data_cap_gib: Option<u32>,
 }
 
 impl Default for AppSettings {
@@ -607,6 +628,10 @@ impl Default for AppSettings {
             retention_days: 30,
             theme: ThemePreference::System,
             debug_logging: false,
+            usage_tracking_enabled: default_usage_tracking_enabled(),
+            router_usage_polling_enabled: false,
+            usage_retention_days: default_usage_retention_days(),
+            monthly_data_cap_gib: None,
         }
     }
 }
@@ -639,10 +664,470 @@ pub fn hash_network_fingerprint(salt: &[u8], parts: &[&str]) -> String {
     output
 }
 
+// ---------------------------------------------------------------------------
+// Data usage accounting
+//
+// Usage is measured from monotonic byte counters (per network interface on
+// this computer, or per uplink on a router). Counters are sampled on the
+// monitoring tick, deltas accumulate into hour-aligned buckets, and buckets
+// aggregate into local-calendar daily, weekly, monthly, and yearly periods.
+// Intervals without samples stay absent; absence is never zero-filled.
+// ---------------------------------------------------------------------------
+
+/// Where a usage measurement originates.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS, PartialEq, Eq, Hash, Ord, PartialOrd)]
+#[serde(rename_all = "snake_case")]
+#[ts(rename_all = "snake_case")]
+pub enum UsageSourceKind {
+    /// One network adapter on the local computer.
+    LocalInterface,
+    /// The router's wide-area uplink: every device on the network combined.
+    RouterWan,
+    /// One specific device behind a router, when an adapter provides it.
+    RouterDevice,
+}
+
+/// Bytes transferred during one hour, attributed to one source.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
+pub struct UsageSample {
+    /// Hour-aligned UTC timestamp.
+    pub bucket_start: DateTime<Utc>,
+    pub kind: UsageSourceKind,
+    /// Stable source identifier: interface name, `wan`, or a device address.
+    pub source_id: String,
+    #[ts(type = "number")]
+    pub rx_bytes: u64,
+    #[ts(type = "number")]
+    pub tx_bytes: u64,
+}
+
+/// Aggregation period for usage reporting.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+#[ts(rename_all = "snake_case")]
+pub enum UsagePeriod {
+    Daily,
+    Weekly,
+    Monthly,
+    Yearly,
+}
+
+/// Byte totals for a set of samples.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, TS, PartialEq, Eq)]
+pub struct UsageTotals {
+    #[ts(type = "number")]
+    pub rx_bytes: u64,
+    #[ts(type = "number")]
+    pub tx_bytes: u64,
+}
+
+impl UsageTotals {
+    #[must_use]
+    pub fn total_bytes(&self) -> u64 {
+        self.rx_bytes.saturating_add(self.tx_bytes)
+    }
+
+    fn add_sample(&mut self, sample: &UsageSample) {
+        self.rx_bytes = self.rx_bytes.saturating_add(sample.rx_bytes);
+        self.tx_bytes = self.tx_bytes.saturating_add(sample.tx_bytes);
+    }
+}
+
+/// Totals for one measured source over a reporting range.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
+pub struct UsageSourceSummary {
+    pub kind: UsageSourceKind,
+    pub source_id: String,
+    #[ts(type = "number")]
+    pub rx_bytes: u64,
+    #[ts(type = "number")]
+    pub tx_bytes: u64,
+    pub last_seen_at: Option<DateTime<Utc>>,
+}
+
+/// Usage aggregated over one daily, weekly, monthly, or yearly period.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
+pub struct UsageBucket {
+    /// UTC start of the local-calendar period.
+    pub start: DateTime<Utc>,
+    #[ts(type = "number")]
+    pub rx_bytes: u64,
+    #[ts(type = "number")]
+    pub tx_bytes: u64,
+    /// Distinct hours with any recorded sample.
+    pub covered_hours: u32,
+    /// Hours of this bucket that intersect the reporting range.
+    pub expected_hours: u32,
+}
+
+impl UsageBucket {
+    /// Fraction of the bucket's expected span that has recorded samples.
+    #[must_use]
+    pub fn coverage(&self) -> Option<f64> {
+        (self.expected_hours > 0).then(|| {
+            f64::from(self.covered_hours.min(self.expected_hours)) / f64::from(self.expected_hours)
+        })
+    }
+}
+
+/// Which measurements a quota progress estimate is based on.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+#[ts(rename_all = "snake_case")]
+pub enum UsageQuotaBasis {
+    RouterWan,
+    LocalOnly,
+}
+
+/// Progress against an optional monthly data cap.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
+pub struct UsageQuotaProgress {
+    #[ts(type = "number")]
+    pub cap_bytes: u64,
+    #[ts(type = "number")]
+    pub used_bytes: u64,
+    pub period_start: DateTime<Utc>,
+    pub period_end: DateTime<Utc>,
+    pub basis: UsageQuotaBasis,
+}
+
+/// Complete usage report for a queried range.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq)]
+pub struct UsageReport {
+    pub period: UsagePeriod,
+    pub from: DateTime<Utc>,
+    pub to: DateTime<Utc>,
+    pub buckets: Vec<UsageBucket>,
+    pub totals: UsageTotals,
+    pub sources: Vec<UsageSourceSummary>,
+    pub quota: Option<UsageQuotaProgress>,
+}
+
+/// Hour-aligned timestamp for a usage sample.
+#[must_use]
+pub fn usage_hour_start(time: DateTime<Utc>) -> DateTime<Utc> {
+    time.duration_trunc(chrono::Duration::hours(1))
+        .unwrap_or(time)
+}
+
+fn local_day_start(time: chrono::DateTime<FixedOffset>) -> chrono::DateTime<FixedOffset> {
+    time.date_naive()
+        .and_hms_opt(0, 0, 0)
+        .and_then(|midnight| midnight.and_local_timezone(*time.offset()).earliest())
+        .unwrap_or(time)
+}
+
+/// Returns the local-calendar period start and the following period's start.
+fn local_period_bounds(
+    time: chrono::DateTime<FixedOffset>,
+    period: UsagePeriod,
+) -> Option<(chrono::DateTime<FixedOffset>, chrono::DateTime<FixedOffset>)> {
+    let day_start = local_day_start(time);
+    match period {
+        UsagePeriod::Daily => Some((day_start, day_start + chrono::Duration::days(1))),
+        UsagePeriod::Weekly => {
+            let monday = day_start
+                - chrono::Duration::days(i64::from(
+                    time.date_naive().weekday().num_days_from_monday(),
+                ));
+            Some((monday, monday + chrono::Duration::days(7)))
+        }
+        UsagePeriod::Monthly => {
+            let (year, month) = (time.year(), time.month());
+            let start = chrono::NaiveDate::from_ymd_opt(year, month, 1)?;
+            let (next_year, next_month) = if month == 12 {
+                (year + 1, 1)
+            } else {
+                (year, month + 1)
+            };
+            let next = chrono::NaiveDate::from_ymd_opt(next_year, next_month, 1)?;
+            Some((
+                start
+                    .and_hms_opt(0, 0, 0)?
+                    .and_local_timezone(*time.offset())
+                    .single()?,
+                next.and_hms_opt(0, 0, 0)?
+                    .and_local_timezone(*time.offset())
+                    .single()?,
+            ))
+        }
+        UsagePeriod::Yearly => {
+            let start = chrono::NaiveDate::from_ymd_opt(time.year(), 1, 1)?;
+            let next = chrono::NaiveDate::from_ymd_opt(time.year() + 1, 1, 1)?;
+            Some((
+                start
+                    .and_hms_opt(0, 0, 0)?
+                    .and_local_timezone(*time.offset())
+                    .single()?,
+                next.and_hms_opt(0, 0, 0)?
+                    .and_local_timezone(*time.offset())
+                    .single()?,
+            ))
+        }
+    }
+}
+
+/// Aggregates hourly samples into local-calendar period buckets. All samples
+/// passed in are aggregated; filter by source beforehand when a narrower view
+/// is needed. Labels are not stored, so summaries carry raw source ids.
+#[must_use]
+pub fn aggregate_usage(
+    samples: &[UsageSample],
+    period: UsagePeriod,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+    offset: FixedOffset,
+) -> UsageReport {
+    #[derive(Default)]
+    struct BucketAccumulator {
+        rx_bytes: u64,
+        tx_bytes: u64,
+        hours: std::collections::BTreeSet<DateTime<Utc>>,
+        next_start: Option<DateTime<Utc>>,
+    }
+
+    let mut buckets: BTreeMap<DateTime<Utc>, BucketAccumulator> = BTreeMap::new();
+    let mut sources: BTreeMap<(UsageSourceKind, String), UsageSourceSummary> = BTreeMap::new();
+    for sample in samples {
+        let Some((start, next_start)) =
+            local_period_bounds(sample.bucket_start.with_timezone(&offset), period)
+        else {
+            continue;
+        };
+        let start_utc = start.with_timezone(&Utc);
+        let entry = buckets.entry(start_utc).or_default();
+        entry.rx_bytes = entry.rx_bytes.saturating_add(sample.rx_bytes);
+        entry.tx_bytes = entry.tx_bytes.saturating_add(sample.tx_bytes);
+        entry.hours.insert(sample.bucket_start);
+        entry.next_start = Some(next_start.with_timezone(&Utc));
+        let summary = sources
+            .entry((sample.kind, sample.source_id.clone()))
+            .or_insert_with(|| UsageSourceSummary {
+                kind: sample.kind,
+                source_id: sample.source_id.clone(),
+                rx_bytes: 0,
+                tx_bytes: 0,
+                last_seen_at: None,
+            });
+        summary.rx_bytes = summary.rx_bytes.saturating_add(sample.rx_bytes);
+        summary.tx_bytes = summary.tx_bytes.saturating_add(sample.tx_bytes);
+        summary.last_seen_at = Some(
+            summary
+                .last_seen_at
+                .map_or(sample.bucket_start, |previous| {
+                    previous.max(sample.bucket_start)
+                }),
+        );
+    }
+    let mut totals = UsageTotals::default();
+    for sample in samples {
+        totals.add_sample(sample);
+    }
+    UsageReport {
+        period,
+        from,
+        to,
+        buckets: buckets
+            .into_iter()
+            .map(|(start, entry)| {
+                let next_start = entry
+                    .next_start
+                    .unwrap_or(start + chrono::Duration::days(1));
+                let begin = start.max(from);
+                let end = next_start.min(to);
+                let expected_hours = if end > begin {
+                    u32::try_from(((end - begin).num_minutes() + 59) / 60).unwrap_or(u32::MAX)
+                } else {
+                    0
+                };
+                UsageBucket {
+                    start,
+                    rx_bytes: entry.rx_bytes,
+                    tx_bytes: entry.tx_bytes,
+                    covered_hours: u32::try_from(entry.hours.len()).unwrap_or(u32::MAX),
+                    expected_hours,
+                }
+            })
+            .collect(),
+        totals,
+        sources: sources.into_values().collect(),
+        quota: None,
+    }
+}
+
+/// Builds month-to-date quota progress. `samples` must already be limited to
+/// the current calendar month. Router uplink samples are preferred so the
+/// estimate reflects the whole household when that source is available.
+#[must_use]
+pub fn monthly_quota_progress(
+    samples: &[UsageSample],
+    cap_bytes: u64,
+    now: DateTime<Utc>,
+    offset: FixedOffset,
+) -> Option<UsageQuotaProgress> {
+    let (period_start_local, period_end_local) =
+        local_period_bounds(now.with_timezone(&offset), UsagePeriod::Monthly)?;
+    let basis = if samples
+        .iter()
+        .any(|sample| sample.kind == UsageSourceKind::RouterWan)
+    {
+        UsageQuotaBasis::RouterWan
+    } else {
+        UsageQuotaBasis::LocalOnly
+    };
+    let mut used = UsageTotals::default();
+    for sample in samples.iter().filter(|sample| match basis {
+        UsageQuotaBasis::RouterWan => sample.kind == UsageSourceKind::RouterWan,
+        UsageQuotaBasis::LocalOnly => sample.kind == UsageSourceKind::LocalInterface,
+    }) {
+        used.add_sample(sample);
+    }
+    Some(UsageQuotaProgress {
+        cap_bytes,
+        used_bytes: used.total_bytes(),
+        period_start: period_start_local.with_timezone(&Utc),
+        period_end: period_end_local.with_timezone(&Utc),
+        basis,
+    })
+}
+
+/// Monotonic byte counters observed for one source.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MonotonicCounters {
+    pub rx_total: u64,
+    pub tx_total: u64,
+}
+
+/// UTC bounds of the local-calendar period containing `time`.
+#[must_use]
+pub fn local_period_range(
+    time: DateTime<Utc>,
+    period: UsagePeriod,
+    offset: FixedOffset,
+) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
+    let (start, end) = local_period_bounds(time.with_timezone(&offset), period)?;
+    Some((start.with_timezone(&Utc), end.with_timezone(&Utc)))
+}
+
+/// Delta outcome from feeding one counter reading.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UsageDelta {
+    pub kind: UsageSourceKind,
+    pub source_id: String,
+    pub rx_bytes: u64,
+    pub tx_bytes: u64,
+    /// The counter decreased (reboot, adapter reset) so this reading only
+    /// re-establishes a baseline; the interval stays unmeasured.
+    pub reset: bool,
+}
+
+/// Pure delta engine over monotonic byte counters. Feed it periodic counter
+/// readings; it produces per-hour byte totals and tracks session totals.
+#[derive(Debug, Default)]
+pub struct UsageAccumulator {
+    last: BTreeMap<(UsageSourceKind, String), MonotonicCounters>,
+    pending: BTreeMap<(DateTime<Utc>, UsageSourceKind, String), (u64, u64)>,
+    session: UsageTotals,
+}
+
+impl UsageAccumulator {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Records one counter reading and returns the delta since the previous
+    /// reading of the same source.
+    pub fn feed_counters(
+        &mut self,
+        at: DateTime<Utc>,
+        kind: UsageSourceKind,
+        source_id: &str,
+        counters: MonotonicCounters,
+    ) -> UsageDelta {
+        let key = (kind, source_id.to_string());
+        let delta = match self.last.get(&key) {
+            Some(previous)
+                if counters.rx_total >= previous.rx_total
+                    && counters.tx_total >= previous.tx_total =>
+            {
+                let delta = MonotonicCounters {
+                    rx_total: counters.rx_total - previous.rx_total,
+                    tx_total: counters.tx_total - previous.tx_total,
+                };
+                let entry = self
+                    .pending
+                    .entry((usage_hour_start(at), kind, source_id.to_string()))
+                    .or_insert((0, 0));
+                entry.0 = entry.0.saturating_add(delta.rx_total);
+                entry.1 = entry.1.saturating_add(delta.tx_total);
+                self.session.rx_bytes = self.session.rx_bytes.saturating_add(delta.rx_total);
+                self.session.tx_bytes = self.session.tx_bytes.saturating_add(delta.tx_total);
+                UsageDelta {
+                    kind,
+                    source_id: source_id.to_string(),
+                    rx_bytes: delta.rx_total,
+                    tx_bytes: delta.tx_total,
+                    reset: false,
+                }
+            }
+            Some(_) => UsageDelta {
+                kind,
+                source_id: source_id.to_string(),
+                rx_bytes: 0,
+                tx_bytes: 0,
+                reset: true,
+            },
+            None => UsageDelta {
+                kind,
+                source_id: source_id.to_string(),
+                rx_bytes: 0,
+                tx_bytes: 0,
+                reset: false,
+            },
+        };
+        self.last.insert(key, counters);
+        delta
+    }
+
+    /// Drains accumulated per-hour totals. Each delta is drained exactly once,
+    /// so callers may flush on any cadence and add into the same stored hour.
+    pub fn drain_pending(&mut self) -> Vec<UsageSample> {
+        std::mem::take(&mut self.pending)
+            .into_iter()
+            .map(
+                |((bucket_start, kind, source_id), (rx_bytes, tx_bytes))| UsageSample {
+                    bucket_start,
+                    kind,
+                    source_id,
+                    rx_bytes,
+                    tx_bytes,
+                },
+            )
+            .collect()
+    }
+
+    #[must_use]
+    pub fn has_pending(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
+    /// Bytes attributed since this accumulator was created.
+    #[must_use]
+    pub fn session_totals(&self) -> UsageTotals {
+        self.session
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::{Offset, TimeZone};
     use proptest::prelude::*;
+
+    fn utc_offset_hours(hours: i32) -> FixedOffset {
+        FixedOffset::east_opt(hours * 3600).unwrap_or(Utc.fix())
+    }
 
     fn sample() -> NetworkSnapshot {
         NetworkSnapshot {
@@ -709,6 +1194,233 @@ mod tests {
         assert_eq!(first, repeated);
         assert_ne!(first, other);
         assert_eq!(first.len(), 64);
+    }
+
+    fn usage_sample(
+        bucket_start: DateTime<Utc>,
+        kind: UsageSourceKind,
+        source_id: &str,
+        rx_bytes: u64,
+    ) -> UsageSample {
+        UsageSample {
+            bucket_start,
+            kind,
+            source_id: source_id.into(),
+            rx_bytes,
+            tx_bytes: rx_bytes / 4,
+        }
+    }
+
+    fn utc_at((year, month, day): (i32, u32, u32), hour: u32) -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(year, month, day, hour, 0, 0)
+            .single()
+            .unwrap_or(DateTime::UNIX_EPOCH)
+    }
+
+    #[test]
+    fn daily_buckets_follow_local_midnight() {
+        // 23:30 UTC on Aug 20 is already Aug 21 in UTC+2.
+        let offset = utc_offset_hours(2);
+        let at = Utc.with_ymd_and_hms(2026, 8, 20, 23, 30, 0).single();
+        let Some(at) = at else {
+            return;
+        };
+        let report = aggregate_usage(
+            &[usage_sample(
+                at,
+                UsageSourceKind::LocalInterface,
+                "Wi-Fi",
+                1_000,
+            )],
+            UsagePeriod::Daily,
+            at - chrono::Duration::days(1),
+            at + chrono::Duration::days(1),
+            offset,
+        );
+        assert_eq!(report.buckets.len(), 1);
+        assert_eq!(report.buckets[0].start, utc_at((2026, 8, 20), 22));
+        assert_eq!(report.buckets[0].rx_bytes, 1_000);
+        assert_eq!(report.buckets[0].covered_hours, 1);
+    }
+
+    #[test]
+    fn weekly_buckets_start_on_monday() {
+        let offset = utc_offset_hours(0);
+        // 2026-08-19 is a Wednesday; the bucket must start Monday Aug 17.
+        let wednesday = Utc.with_ymd_and_hms(2026, 8, 19, 12, 0, 0).single();
+        let monday = Utc.with_ymd_and_hms(2026, 8, 17, 12, 0, 0).single();
+        let (Some(wednesday), Some(monday)) = (wednesday, monday) else {
+            return;
+        };
+        let report = aggregate_usage(
+            &[
+                usage_sample(wednesday, UsageSourceKind::LocalInterface, "eth0", 500),
+                usage_sample(monday, UsageSourceKind::LocalInterface, "eth0", 700),
+            ],
+            UsagePeriod::Weekly,
+            monday - chrono::Duration::days(7),
+            monday + chrono::Duration::days(7),
+            offset,
+        );
+        assert_eq!(report.buckets.len(), 1);
+        assert_eq!(report.buckets[0].start, utc_at((2026, 8, 17), 0));
+        assert_eq!(report.buckets[0].rx_bytes, 1_200);
+        assert_eq!(report.buckets[0].expected_hours, 24 * 7);
+    }
+
+    #[test]
+    fn monthly_buckets_split_across_month_boundary() {
+        let offset = utc_offset_hours(0);
+        let july_end = Utc.with_ymd_and_hms(2026, 7, 31, 23, 30, 0).single();
+        let august_start = Utc.with_ymd_and_hms(2026, 8, 1, 0, 30, 0).single();
+        let (Some(july_end), Some(august_start)) = (july_end, august_start) else {
+            return;
+        };
+        let report = aggregate_usage(
+            &[
+                usage_sample(july_end, UsageSourceKind::RouterWan, "wan", 300),
+                usage_sample(august_start, UsageSourceKind::RouterWan, "wan", 400),
+            ],
+            UsagePeriod::Monthly,
+            july_end - chrono::Duration::days(2),
+            august_start + chrono::Duration::days(2),
+            offset,
+        );
+        assert_eq!(report.buckets.len(), 2);
+        assert_eq!(report.buckets[0].rx_bytes, 300);
+        assert_eq!(report.buckets[1].rx_bytes, 400);
+    }
+
+    #[test]
+    fn partial_current_day_reports_partial_expected_hours() {
+        let offset = utc_offset_hours(0);
+        let noon = Utc.with_ymd_and_hms(2026, 8, 21, 12, 0, 0).single();
+        let Some(noon) = noon else {
+            return;
+        };
+        let report = aggregate_usage(
+            &[usage_sample(
+                noon,
+                UsageSourceKind::LocalInterface,
+                "eth0",
+                10,
+            )],
+            UsagePeriod::Daily,
+            noon - chrono::Duration::hours(6),
+            noon,
+            offset,
+        );
+        assert_eq!(report.buckets.len(), 1);
+        assert_eq!(report.buckets[0].expected_hours, 6);
+        assert_eq!(report.buckets[0].covered_hours, 1);
+        assert!((report.buckets[0].coverage().unwrap_or(0.0) - (1.0 / 6.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn missing_hours_stay_absent_not_zero() {
+        let offset = utc_offset_hours(0);
+        let hour_one = Utc.with_ymd_and_hms(2026, 8, 21, 1, 30, 0).single();
+        let hour_five = Utc.with_ymd_and_hms(2026, 8, 21, 5, 30, 0).single();
+        let (Some(hour_one), Some(hour_five)) = (hour_one, hour_five) else {
+            return;
+        };
+        let report = aggregate_usage(
+            &[
+                usage_sample(hour_one, UsageSourceKind::LocalInterface, "eth0", 100),
+                usage_sample(hour_five, UsageSourceKind::LocalInterface, "eth0", 200),
+            ],
+            UsagePeriod::Daily,
+            hour_one - chrono::Duration::hours(1),
+            hour_five + chrono::Duration::hours(1),
+            offset,
+        );
+        assert_eq!(report.buckets.len(), 1);
+        assert_eq!(report.buckets[0].covered_hours, 2);
+        // The range spans 00:30–06:30 local time.
+        assert_eq!(report.buckets[0].expected_hours, 6);
+    }
+
+    #[test]
+    fn accumulator_baselines_deltas_resets_and_drains_once() {
+        let mut accumulator = UsageAccumulator::new();
+        let base = Utc.with_ymd_and_hms(2026, 8, 21, 10, 5, 0).single();
+        let Some(base) = base else {
+            return;
+        };
+        let first = accumulator.feed_counters(
+            base,
+            UsageSourceKind::LocalInterface,
+            "Ethernet",
+            MonotonicCounters {
+                rx_total: 1_000,
+                tx_total: 100,
+            },
+        );
+        assert!(!first.reset);
+        assert_eq!((first.rx_bytes, first.tx_bytes), (0, 0));
+        let second = accumulator.feed_counters(
+            base + chrono::Duration::seconds(15),
+            UsageSourceKind::LocalInterface,
+            "Ethernet",
+            MonotonicCounters {
+                rx_total: 3_400,
+                tx_total: 260,
+            },
+        );
+        assert_eq!((second.rx_bytes, second.tx_bytes), (2_400, 160));
+        // Counter went backwards: reboot or adapter reset. No negative delta.
+        let reset = accumulator.feed_counters(
+            base + chrono::Duration::seconds(30),
+            UsageSourceKind::LocalInterface,
+            "Ethernet",
+            MonotonicCounters {
+                rx_total: 50,
+                tx_total: 5,
+            },
+        );
+        assert!(reset.reset);
+        assert_eq!((reset.rx_bytes, reset.tx_bytes), (0, 0));
+        assert!(accumulator.has_pending());
+        let drained = accumulator.drain_pending();
+        assert_eq!(drained.len(), 1);
+        assert_eq!(drained[0].bucket_start, usage_hour_start(base));
+        assert_eq!((drained[0].rx_bytes, drained[0].tx_bytes), (2_400, 160));
+        assert!(!accumulator.has_pending());
+        assert_eq!(accumulator.session_totals().rx_bytes, 2_400);
+        // Draining again yields nothing: each delta is stored exactly once.
+        assert!(accumulator.drain_pending().is_empty());
+    }
+
+    #[test]
+    fn quota_prefers_router_uplink_when_present() {
+        let offset = utc_offset_hours(0);
+        let now = Utc.with_ymd_and_hms(2026, 8, 21, 9, 0, 0).single();
+        let Some(now) = now else {
+            return;
+        };
+        let samples = [
+            usage_sample(now, UsageSourceKind::LocalInterface, "eth0", 1_000),
+            usage_sample(now, UsageSourceKind::RouterWan, "wan", 9_000),
+        ];
+        let progress = monthly_quota_progress(&samples, 100_000, now, offset);
+        let Some(progress) = progress else {
+            return;
+        };
+        assert_eq!(progress.basis, UsageQuotaBasis::RouterWan);
+        assert_eq!(progress.used_bytes, 9_000 + 2_250);
+        assert_eq!(progress.period_start, utc_at((2026, 8, 1), 0));
+        assert_eq!(progress.period_end, utc_at((2026, 9, 1), 0));
+        let local_only = [usage_sample(
+            now,
+            UsageSourceKind::LocalInterface,
+            "eth0",
+            1_000,
+        )];
+        let fallback = monthly_quota_progress(&local_only, 100_000, now, offset);
+        assert_eq!(
+            fallback.map(|value| value.basis),
+            Some(UsageQuotaBasis::LocalOnly)
+        );
     }
 
     proptest! {

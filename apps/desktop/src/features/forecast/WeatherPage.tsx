@@ -1,5 +1,5 @@
-import { CalendarClock, Clock3, ShieldCheck, Sparkles, TrendingUp } from "lucide-react";
-import { clockTime, confidenceLabel, metric, titleCase } from "../../lib/format";
+import { CalendarClock, Clock3, ShieldCheck, TrendingUp } from "lucide-react";
+import { clockTime, confidenceLabel, metric } from "../../lib/format";
 import type { Forecast } from "../../types-generated/contracts";
 
 export function WeatherPage({ forecast }: { forecast: Forecast }) {
@@ -23,11 +23,6 @@ export function WeatherPage({ forecast }: { forecast: Forecast }) {
           <p className="page-subtitle">
             A local statistical forecast of this network—not weather data and never a certainty.
           </p>
-        </div>
-        <div className="readiness-chip">
-          <Sparkles size={14} />
-          <span>{titleCase(forecast.readiness)}</span>
-          <small>{forecast.relevant_days} relevant days</small>
         </div>
       </header>
       <section className="weather-hero surface">

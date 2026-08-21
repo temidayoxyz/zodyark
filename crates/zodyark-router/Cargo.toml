@@ -8,8 +8,10 @@ license.workspace = true
 [dependencies]
 async-trait.workspace = true
 chrono.workspace = true
+reqwest.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 ts-rs.workspace = true
 url.workspace = true
 uuid.workspace = true

@@ -8,7 +8,7 @@
 
 Zodyark is a local-first desktop utility that tells you whether your connection is healthy, what is probably wrong, and when recurring slow periods may improve. It works without an account, router login, cloud backend, or AI provider.
 
-[Download Zodyark for Windows](https://github.com/temidayoxyz/zodyark/releases/latest/download/Zodyark_1.0.0_x64-setup.exe) · [Release notes](https://github.com/temidayoxyz/zodyark/releases/latest) · [Report a problem](https://github.com/temidayoxyz/zodyark/issues/new/choose)
+[Download Zodyark for Windows](https://github.com/temidayoxyz/zodyark/releases/latest/download/Zodyark_1.1.0_x64-setup.exe) · [Release notes](https://github.com/temidayoxyz/zodyark/releases/latest) · [Report a problem](https://github.com/temidayoxyz/zodyark/issues/new/choose)
 
 ![Zodyark overview](docs/screenshots/overview.png)
 
@@ -17,6 +17,8 @@ Zodyark is a local-first desktop utility that tells you whether your connection 
 ## What it does
 
 - Continuously checks DNS, TCP, and small HTTPS targets through an independent-provider quorum.
+- Tracks data usage per network adapter on this computer, with daily, weekly, monthly, and yearly views and an optional monthly data cap.
+- Optionally measures whole-network usage — phones and other devices combined — from a router's UPnP byte counters (Experimental, off by default).
 - Produces deterministic health scores, activity suitability, and evidence-first diagnoses.
 - Builds half-hour “Internet Weather” forecasts locally from your own connection history.
 - Keeps history in local SQLite storage with configurable retention and one-click deletion.

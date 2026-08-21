@@ -7,6 +7,19 @@ export const titleCase = (value: string) =>
 export const metric = (value: number | null, unit: string, digits = 0) =>
   value === null ? "Not measured" : `${value.toFixed(digits)}${unit}`;
 
+export const bytes = (value: number | null) => {
+  if (value === null) return "Not measured";
+  const units = ["B", "KB", "MB", "GB", "TB", "PB"];
+  let scaled = value;
+  let unit = 0;
+  while (scaled >= 1024 && unit < units.length - 1) {
+    scaled /= 1024;
+    unit += 1;
+  }
+  const digits = unit === 0 || scaled >= 100 ? 0 : 1;
+  return `${scaled.toFixed(digits)} ${units[unit]}`;
+};
+
 export const relativeTime = (iso: string) => {
   const seconds = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
   if (seconds < 5) return "just now";

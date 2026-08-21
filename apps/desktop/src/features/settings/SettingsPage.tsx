@@ -1,6 +1,6 @@
 import * as Switch from "@radix-ui/react-switch";
 import { useMutation } from "@tanstack/react-query";
-import { Bell, Database, MonitorCog, Palette, Shield, Trash2 } from "lucide-react";
+import { Bell, Database, Gauge, MonitorCog, Palette, Shield, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { InlineError } from "../../components/InlineError";
 import { desktop } from "../../lib/desktop";
@@ -91,6 +91,10 @@ export function SettingsPage({
           <button>
             <Database size={15} />
             Storage
+          </button>
+          <button>
+            <Gauge size={15} />
+            Data usage
           </button>
           <button>
             <Palette size={15} />
@@ -211,14 +215,80 @@ export function SettingsPage({
               </label>
             </div>
           </section>
+          <section className="surface settings-section">
+            <div className="surface-heading">
+              <div>
+                <h2>Data usage</h2>
+                <p>Local byte accounting and optional whole-network measurement</p>
+              </div>
+            </div>
+            <div className="settings-inner form-grid two">
+              <div className="switch-column">
+                <Toggle
+                  label="Measure data usage"
+                  description="Count bytes transferred by this computer's network adapters. Stored locally as hourly totals."
+                  checked={settings.usage_tracking_enabled}
+                  onChange={(value) =>
+                    setSettings((current) => ({ ...current, usage_tracking_enabled: value }))
+                  }
+                />
+                <Toggle
+                  label="Measure whole-network usage"
+                  description="Experimental: poll the router's UPnP byte counters so phones and other devices are included in household totals."
+                  checked={settings.router_usage_polling_enabled}
+                  onChange={(value) =>
+                    setSettings((current) => ({
+                      ...current,
+                      router_usage_polling_enabled: value,
+                    }))
+                  }
+                />
+              </div>
+              <label className="field">
+                <span>Keep usage history</span>
+                <select
+                  className="select"
+                  value={settings.usage_retention_days}
+                  onChange={(event) =>
+                    setSettings((current) => ({
+                      ...current,
+                      usage_retention_days: Number(event.target.value),
+                    }))
+                  }
+                >
+                  <option value={90}>90 days</option>
+                  <option value={400}>13 months · yearly views</option>
+                  <option value={730}>2 years</option>
+                </select>
+              </label>
+              <label className="field">
+                <span>Monthly data cap (GiB, optional)</span>
+                <input
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={1000000}
+                  placeholder="No cap"
+                  value={settings.monthly_data_cap_gib ?? ""}
+                  onChange={(event) =>
+                    setSettings((current) => ({
+                      ...current,
+                      monthly_data_cap_gib:
+                        event.target.value === "" ? null : Number(event.target.value),
+                    }))
+                  }
+                />
+              </label>
+            </div>
+          </section>
           <section className="surface danger-section">
             <div>
               <Trash2 size={18} />
               <span>
                 <strong>Delete connection history</strong>
                 <p>
-                  Removes snapshots, diagnoses, forecast outcomes, sessions, and events from the
-                  local database. Settings and credentials remain.
+                  Removes snapshots, diagnoses, forecast outcomes, sessions, events, and measured
+                  data usage from the local database. Settings and credentials remain.
                 </p>
               </span>
             </div>
@@ -236,7 +306,6 @@ export function SettingsPage({
           <footer className="about-footer">
             <strong>Zodyark {version}</strong>
             <span>Know what your internet is doing.</span>
-            <p>No account · No telemetry · No packet capture · Local SQLite history</p>
           </footer>
         </div>
       </div>

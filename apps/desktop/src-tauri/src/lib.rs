@@ -1,6 +1,6 @@
 //! Zodyark desktop coordinator. Domain logic remains in workspace crates.
 
-use chrono::{DateTime, Duration as ChronoDuration, Utc};
+use chrono::{DateTime, Duration as ChronoDuration, FixedOffset, Local, Offset, Utc};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -22,18 +22,23 @@ use uuid::Uuid;
 use zodyark_ai::{AiClient, AiContext, AiPayloadPreview, AiProfile, AiResponse};
 use zodyark_core::{
     ActivitySuitability, AppError, AppSettings, ConfidenceLevel, ConnectionCondition,
-    ErrorCategory, InterfaceKind, MonitoringProfile, NetworkSnapshot, SampleQuality, ScoreConfig,
-    ScoreInput, assess_activities, score_health, smooth_score,
+    ErrorCategory, InterfaceKind, MonitoringProfile, MonotonicCounters, NetworkSnapshot,
+    SampleQuality, ScoreConfig, ScoreInput, UsageAccumulator, UsagePeriod, UsageReport,
+    UsageSourceKind, UsageTotals, aggregate_usage, assess_activities, local_period_range,
+    monthly_quota_progress, score_health, smooth_score,
 };
 use zodyark_diagnostics::{Diagnosis, diagnose};
 use zodyark_forecast::{Forecast, generate_forecast};
-use zodyark_platform::NativeSecretStore;
+use zodyark_platform::{InterfaceCounterReader, NativeSecretStore, SysinfoCounterReader};
 use zodyark_probes::{
     DnsProbe, Probe, ProbeContext, ProbeRunner, active_local_address, default_targets,
     summarize_latency,
 };
 use zodyark_reports::{ReportOptions, render_csv, render_html, render_json, summarize};
-use zodyark_router::RouterProfile;
+use zodyark_router::{
+    DiscoveredGateway, RouterProfile, UpnpLimits, discover_gateway, discovered_gateway_profile,
+    read_wan_totals,
+};
 use zodyark_storage::Storage;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, TS, PartialEq, Eq)]
@@ -103,6 +108,52 @@ pub struct ExportRequest {
     pub options: ReportOptions,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct UsageQuery {
+    pub period: UsagePeriod,
+    pub from: DateTime<Utc>,
+    pub to: DateTime<Utc>,
+}
+
+/// Lightweight live usage totals pushed to the frontend on each flush.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct LiveUsage {
+    pub generated_at: DateTime<Utc>,
+    /// Stored totals for the current local calendar day.
+    pub today: UsageTotals,
+    /// Totals attributed since the application started.
+    pub session: UsageTotals,
+}
+
+const USAGE_SAMPLE_INTERVAL: Duration = Duration::from_secs(30);
+const ROUTER_POLL_INTERVAL: Duration = Duration::from_secs(60);
+const ROUTER_DISCOVERY_RETRY: Duration = Duration::from_secs(600);
+const USAGE_FLUSH_INTERVAL: Duration = Duration::from_secs(300);
+
+struct UsageRuntime {
+    accumulator: Mutex<UsageAccumulator>,
+    reader: SysinfoCounterReader,
+    gateway: RwLock<Option<DiscoveredGateway>>,
+    last_sample: Mutex<Option<std::time::Instant>>,
+    last_router_poll: Mutex<Option<std::time::Instant>>,
+    last_discovery: Mutex<Option<std::time::Instant>>,
+    last_flush: Mutex<Option<std::time::Instant>>,
+}
+
+impl UsageRuntime {
+    fn new() -> Self {
+        Self {
+            accumulator: Mutex::new(UsageAccumulator::new()),
+            reader: SysinfoCounterReader::new(),
+            gateway: RwLock::new(None),
+            last_sample: Mutex::new(None),
+            last_router_poll: Mutex::new(None),
+            last_discovery: Mutex::new(None),
+            last_flush: Mutex::new(None),
+        }
+    }
+}
+
 #[derive(Clone)]
 struct RuntimeData {
     storage: Storage,
@@ -111,6 +162,7 @@ struct RuntimeData {
     diagnosis: Arc<RwLock<Diagnosis>>,
     forecast: Arc<RwLock<Forecast>>,
     activities: Arc<RwLock<Vec<ActivitySuitability>>>,
+    usage: Arc<UsageRuntime>,
 }
 
 struct MonitoringSupervisor {
@@ -270,6 +322,217 @@ async fn collect_snapshot(
     }
 }
 
+async fn usage_tick(app: &AppHandle, runtime: &RuntimeData) {
+    let settings = runtime.settings.read().await.clone();
+    if !settings.usage_tracking_enabled {
+        return;
+    }
+    let sample_due = {
+        let mut last = runtime.usage.last_sample.lock().await;
+        let due = last
+            .map(|instant| instant.elapsed() >= USAGE_SAMPLE_INTERVAL)
+            .unwrap_or(true);
+        if due {
+            *last = Some(std::time::Instant::now());
+        }
+        due
+    };
+    if sample_due {
+        let now = Utc::now();
+        let counters = runtime.usage.reader.read_counters();
+        {
+            let mut accumulator = runtime.usage.accumulator.lock().await;
+            for counter in counters {
+                accumulator.feed_counters(
+                    now,
+                    UsageSourceKind::LocalInterface,
+                    &counter.name,
+                    MonotonicCounters {
+                        rx_total: counter.rx_total,
+                        tx_total: counter.tx_total,
+                    },
+                );
+            }
+        }
+        if settings.router_usage_polling_enabled && router_poll_due(runtime).await {
+            poll_router_wan(runtime).await;
+        }
+    }
+    let flush_due = {
+        let mut last = runtime.usage.last_flush.lock().await;
+        let due = last
+            .map(|instant| instant.elapsed() >= USAGE_FLUSH_INTERVAL)
+            .unwrap_or(true);
+        if due {
+            *last = Some(std::time::Instant::now());
+        }
+        due
+    };
+    if flush_due {
+        flush_usage(app, runtime).await;
+    }
+}
+
+async fn router_poll_due(runtime: &RuntimeData) -> bool {
+    let mut last = runtime.usage.last_router_poll.lock().await;
+    let due = last
+        .map(|instant| instant.elapsed() >= ROUTER_POLL_INTERVAL)
+        .unwrap_or(true);
+    if due {
+        *last = Some(std::time::Instant::now());
+    }
+    due
+}
+
+/// Reads the cached gateway's WAN byte counters, rediscovering when needed.
+/// Discovery retries are rate-limited so a missing gateway stays quiet.
+async fn poll_router_wan(runtime: &RuntimeData) {
+    let limits = UpnpLimits::default();
+    let client = match reqwest::Client::builder()
+        .timeout(limits.http_timeout)
+        .build()
+    {
+        Ok(client) => client,
+        Err(error) => {
+            tracing::debug!(error = %error, "router polling client unavailable");
+            return;
+        }
+    };
+    let cached = runtime.usage.gateway.read().await.clone();
+    let collected = match cached {
+        Some(gateway) => match read_wan_totals(&client, &gateway, limits).await {
+            Ok(totals) => Some((gateway, totals)),
+            Err(error) => {
+                tracing::debug!(error = %error, "router WAN totals collection failed");
+                None
+            }
+        },
+        None => None,
+    };
+    let (gateway, totals) = if let Some(pair) = collected {
+        pair
+    } else {
+        let discovery_due = {
+            let mut last = runtime.usage.last_discovery.lock().await;
+            let due = last
+                .map(|instant| instant.elapsed() >= ROUTER_DISCOVERY_RETRY)
+                .unwrap_or(true);
+            if due {
+                *last = Some(std::time::Instant::now());
+            }
+            due
+        };
+        if !discovery_due {
+            return;
+        }
+        match discover_gateway(limits).await {
+            Ok(Some(gateway)) => {
+                let totals = read_wan_totals(&client, &gateway, limits).await;
+                match totals {
+                    Ok(totals) => (gateway, totals),
+                    Err(error) => {
+                        tracing::debug!(error = %error, "discovered gateway rejected byte counters");
+                        return;
+                    }
+                }
+            }
+            Ok(None) => return,
+            Err(error) => {
+                tracing::debug!(error = %error, "gateway discovery failed");
+                return;
+            }
+        }
+    };
+    *runtime.usage.gateway.write().await = Some(gateway);
+    let mut accumulator = runtime.usage.accumulator.lock().await;
+    accumulator.feed_counters(
+        Utc::now(),
+        UsageSourceKind::RouterWan,
+        "wan",
+        MonotonicCounters {
+            rx_total: totals.rx_total,
+            tx_total: totals.tx_total,
+        },
+    );
+}
+
+/// Persists drained hour buckets and pushes live totals to the frontend.
+async fn flush_usage(app: &AppHandle, runtime: &RuntimeData) {
+    let (samples, session) = {
+        let mut accumulator = runtime.usage.accumulator.lock().await;
+        (accumulator.drain_pending(), accumulator.session_totals())
+    };
+    if !samples.is_empty()
+        && let Err(error) = runtime.storage.record_usage_samples(&samples).await
+    {
+        tracing::warn!(error = %error, "usage persistence failed");
+    }
+    let offset = local_offset();
+    let today_totals = match local_period_range(Utc::now(), UsagePeriod::Daily, offset) {
+        Some((day_start, _day_end)) => {
+            let samples = runtime
+                .storage
+                .query_usage(day_start, Utc::now())
+                .await
+                .unwrap_or_default();
+            samples
+                .iter()
+                .fold(UsageTotals::default(), |mut totals, sample| {
+                    totals.rx_bytes = totals.rx_bytes.saturating_add(sample.rx_bytes);
+                    totals.tx_bytes = totals.tx_bytes.saturating_add(sample.tx_bytes);
+                    totals
+                })
+        }
+        None => UsageTotals::default(),
+    };
+    let _ = app.emit(
+        "zodyark://usage",
+        LiveUsage {
+            generated_at: Utc::now(),
+            today: today_totals,
+            session,
+        },
+    );
+}
+
+fn local_offset() -> FixedOffset {
+    Local::now().offset().fix()
+}
+
+async fn enforce_retention_once(runtime: &RuntimeData) {
+    static LAST_RUN: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    let due = {
+        let Ok(mut last) = LAST_RUN.lock() else {
+            return;
+        };
+        let should_run = last
+            .map(|instant| instant.elapsed() >= Duration::from_secs(24 * 3600))
+            .unwrap_or(true);
+        if should_run {
+            *last = Some(std::time::Instant::now());
+        }
+        should_run
+    };
+    if !due {
+        return;
+    }
+    let settings = runtime.settings.read().await.clone();
+    if let Err(error) = runtime
+        .storage
+        .enforce_retention(settings.retention_days)
+        .await
+    {
+        tracing::warn!(error = %error, "history retention failed");
+    }
+    if let Err(error) = runtime
+        .storage
+        .enforce_usage_retention(settings.usage_retention_days)
+        .await
+    {
+        tracing::warn!(error = %error, "usage retention failed");
+    }
+}
+
 async fn monitoring_loop(
     app: AppHandle,
     runtime: RuntimeData,
@@ -294,6 +557,9 @@ async fn monitoring_loop(
         if cancellation.is_cancelled() {
             break;
         }
+        // Usage accounting and retention keep running while monitoring is paused.
+        enforce_retention_once(&runtime).await;
+        usage_tick(&app, &runtime).await;
         if *status.borrow() == MonitoringStatus::Paused {
             tokio::select! {
                 () = cancellation.cancelled() => break,
@@ -418,6 +684,13 @@ async fn monitoring_loop(
             () = cancellation.cancelled() => break,
             () = tokio::time::sleep(interval) => {},
         }
+    }
+    // Persist any unflushed usage so a normal shutdown loses nothing.
+    let pending = runtime.usage.accumulator.lock().await.drain_pending();
+    if !pending.is_empty()
+        && let Err(error) = runtime.storage.record_usage_samples(&pending).await
+    {
+        tracing::warn!(error = %error, "final usage flush failed");
     }
     let _ = status.send(MonitoringStatus::Stopped);
 }
@@ -607,6 +880,54 @@ async fn get_forecast(state: State<'_, AppState>) -> Result<Forecast, AppError> 
 }
 
 #[tauri::command]
+async fn query_usage(
+    query: UsageQuery,
+    state: State<'_, AppState>,
+) -> Result<UsageReport, AppError> {
+    if query.from >= query.to {
+        return Err(command_error(
+            "usage.range",
+            ErrorCategory::InternalInvariant,
+            "Choose an end time after the start time.",
+            "usage range is reversed",
+            false,
+        ));
+    }
+    let samples = state
+        .runtime
+        .storage
+        .query_usage(query.from, query.to)
+        .await
+        .map_err(|error| {
+            command_error(
+                "storage.usage",
+                ErrorCategory::Database,
+                "Data usage history could not be loaded.",
+                error,
+                true,
+            )
+        })?;
+    let offset = local_offset();
+    let mut report = aggregate_usage(&samples, query.period, query.from, query.to, offset);
+    let cap_gib = state.runtime.settings.read().await.monthly_data_cap_gib;
+    if let Some(cap_gib) = cap_gib {
+        let cap_bytes = u64::from(cap_gib).saturating_mul(1024 * 1024 * 1024);
+        if let Some((month_start, month_end)) =
+            zodyark_core::local_period_range(Utc::now(), UsagePeriod::Monthly, offset)
+        {
+            let month_samples = state
+                .runtime
+                .storage
+                .query_usage(month_start, month_end)
+                .await
+                .unwrap_or_default();
+            report.quota = monthly_quota_progress(&month_samples, cap_bytes, Utc::now(), offset);
+        }
+    }
+    Ok(report)
+}
+
+#[tauri::command]
 async fn update_settings(
     settings: AppSettings,
     app: AppHandle,
@@ -618,6 +939,27 @@ async fn update_settings(
             ErrorCategory::InternalInvariant,
             "Retention must be between 1 and 3650 days.",
             "retention out of range",
+            false,
+        ));
+    }
+    if !(1..=3650).contains(&settings.usage_retention_days) {
+        return Err(command_error(
+            "settings.usage_retention",
+            ErrorCategory::InternalInvariant,
+            "Usage retention must be between 1 and 3650 days.",
+            "usage retention out of range",
+            false,
+        ));
+    }
+    if settings
+        .monthly_data_cap_gib
+        .is_some_and(|cap| cap == 0 || cap > 1_000_000)
+    {
+        return Err(command_error(
+            "settings.data_cap",
+            ErrorCategory::InternalInvariant,
+            "Monthly data cap must be between 1 and 1000000 GiB.",
+            "monthly data cap out of range",
             false,
         ));
     }
@@ -674,7 +1016,7 @@ async fn clear_history(state: State<'_, AppState>) -> Result<(), AppError> {
 
 #[tauri::command]
 async fn list_routers(state: State<'_, AppState>) -> Result<Vec<RouterProfile>, AppError> {
-    state
+    let mut profiles = state
         .runtime
         .storage
         .list_router_profiles()
@@ -687,7 +1029,13 @@ async fn list_routers(state: State<'_, AppState>) -> Result<Vec<RouterProfile>, 
                 error,
                 true,
             )
-        })
+        })?;
+    // A gateway discovered for usage polling appears as an ephemeral,
+    // unverified entry; it is never persisted.
+    if let Some(gateway) = state.runtime.usage.gateway.read().await.clone() {
+        profiles.push(discovered_gateway_profile(&gateway));
+    }
+    Ok(profiles)
 }
 
 #[tauri::command]
@@ -1105,6 +1453,7 @@ pub fn run() {
                 diagnosis: Arc::new(RwLock::new(diagnosis)),
                 forecast: Arc::new(RwLock::new(forecast)),
                 activities: Arc::new(RwLock::new(assess_activities(&snapshot))),
+                usage: Arc::new(UsageRuntime::new()),
             };
             let supervisor = MonitoringSupervisor::new();
             let ai_client =
@@ -1168,6 +1517,7 @@ pub fn run() {
             query_history,
             query_diagnoses,
             get_forecast,
+            query_usage,
             update_settings,
             clear_history,
             list_routers,

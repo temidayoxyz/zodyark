@@ -29,10 +29,6 @@ export function DiagnosisPage({
             Observations, interpretation, and safe actions are kept separate.
           </p>
         </div>
-        <span className={`severity-badge severity-${diagnosis.severity}`}>
-          {healthy ? <CheckCircle2 size={15} /> : <AlertTriangle size={15} />}
-          {titleCase(diagnosis.severity)}
-        </span>
       </header>
       <section className="diagnosis-hero surface">
         <div className={`diagnosis-icon severity-${diagnosis.severity}`}>

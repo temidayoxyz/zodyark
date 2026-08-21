@@ -13,6 +13,10 @@ const settings: AppSettings = {
   retention_days: 30,
   theme: "system",
   debug_logging: false,
+  usage_tracking_enabled: true,
+  router_usage_polling_enabled: false,
+  usage_retention_days: 400,
+  monthly_data_cap_gib: null,
 };
 
 describe("onboarding", () => {

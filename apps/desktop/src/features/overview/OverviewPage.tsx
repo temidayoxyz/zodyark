@@ -1,6 +1,6 @@
 import { Activity, ChevronRight, FlaskConical, Moon, Pause, Play, RefreshCw } from "lucide-react";
 import { useMutation } from "@tanstack/react-query";
-import { ConditionPill, MonitoringPill } from "../../components/ConditionPill";
+import { ConditionPill } from "../../components/ConditionPill";
 import { InlineError } from "../../components/InlineError";
 import { MetricCard } from "../../components/MetricCard";
 import { ObservationRibbon } from "../../components/ObservationRibbon";
@@ -50,7 +50,6 @@ export function OverviewPage({ state, recentSnapshots, onNavigate, onRefresh }: 
         <div>
           <div className="network-line">
             <h1 className="page-title">{snapshot.interface_label ?? "Current network"}</h1>
-            <MonitoringPill status={monitoring} />
           </div>
           <p className="page-subtitle">
             Updated {relativeTime(snapshot.observed_at)} ·{" "}

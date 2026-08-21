@@ -14,3 +14,5 @@ output/
 !.env.example
 apps/desktop/src-tauri/gen/
 apps/desktop/src-tauri/target/
+
+.zcode/

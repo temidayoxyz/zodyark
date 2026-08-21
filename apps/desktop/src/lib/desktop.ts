@@ -10,13 +10,70 @@ import type {
   ConnectionTestResult,
   Diagnosis,
   Forecast,
+  LiveUsage,
   NetworkSnapshot,
   RouterProfile,
+  UsagePeriod,
+  UsageReport,
 } from "../types-generated/contracts";
 
 const isTauri = () => "__TAURI_INTERNALS__" in window;
 
 const now = new Date().toISOString();
+
+// Development-only presentation fixture. Packaged builds never fabricate
+// measurements; this exists so the UI can be reviewed in a plain browser.
+const usagePeriodShape: Record<
+  UsagePeriod,
+  { count: number; stepMs: number; base: number; hours: number }
+> = {
+  daily: { count: 14, stepMs: 86_400_000, base: 2_400_000_000, hours: 24 },
+  weekly: { count: 12, stepMs: 7 * 86_400_000, base: 16_800_000_000, hours: 168 },
+  monthly: { count: 12, stepMs: 30 * 86_400_000, base: 72_000_000_000, hours: 720 },
+  yearly: { count: 5, stepMs: 365 * 86_400_000, base: 860_000_000_000, hours: 8_760 },
+};
+
+function developmentUsageReport(period: UsagePeriod): UsageReport {
+  const shape = usagePeriodShape[period];
+  const lastBucket = Math.floor(Date.now() / shape.stepMs) * shape.stepMs;
+  const buckets = Array.from({ length: shape.count }, (_, index) => {
+    const wave = 0.55 + 0.45 * Math.abs(Math.sin(index * 1.9 + 0.6));
+    const rxBytes = Math.round(shape.base * wave);
+    const isCurrent = index === shape.count - 1;
+    return {
+      start: new Date(lastBucket - (shape.count - 1 - index) * shape.stepMs).toISOString(),
+      rx_bytes: rxBytes,
+      tx_bytes: Math.round(rxBytes / 9),
+      covered_hours: isCurrent ? Math.max(1, Math.round(shape.hours * 0.4)) : shape.hours,
+      expected_hours: shape.hours,
+    };
+  });
+  const totals = buckets.reduce(
+    (sum, bucket) => ({
+      rx_bytes: sum.rx_bytes + bucket.rx_bytes,
+      tx_bytes: sum.tx_bytes + bucket.tx_bytes,
+    }),
+    { rx_bytes: 0, tx_bytes: 0 },
+  );
+  return {
+    period,
+    from: buckets[0]?.start ?? now,
+    to: now,
+    buckets,
+    totals,
+    sources: [
+      {
+        kind: "local_interface",
+        source_id: "Wi-Fi",
+        rx_bytes: totals.rx_bytes,
+        tx_bytes: totals.tx_bytes,
+        last_seen_at: now,
+      },
+    ],
+    quota: null,
+  };
+}
+
 const developmentBootstrap: BootstrapState = {
   settings: {
     onboarding_complete: false,
@@ -28,6 +85,10 @@ const developmentBootstrap: BootstrapState = {
     retention_days: 30,
     theme: "system",
     debug_logging: false,
+    usage_tracking_enabled: true,
+    router_usage_polling_enabled: false,
+    usage_retention_days: 400,
+    monthly_data_cap_gib: null,
   },
   monitoring_status: "running",
   snapshot: {
@@ -136,6 +197,9 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
     list_ai_profiles: [],
     query_history: [],
     query_diagnoses: [developmentBootstrap.diagnosis],
+    query_usage: developmentUsageReport(
+      (args?.query as { period?: UsagePeriod } | undefined)?.period ?? "daily",
+    ),
   };
   if (command === "update_settings") {
     developmentBootstrap.settings = args?.settings as AppSettings;
@@ -172,6 +236,8 @@ export const desktop = {
   diagnoses: (from: string, to: string, maxPoints = 100) =>
     call<Diagnosis[]>("query_diagnoses", { query: { from, to, max_points: maxPoints } }),
   forecast: () => call<Forecast>("get_forecast"),
+  usage: (period: UsagePeriod, from: string, to: string) =>
+    call<UsageReport>("query_usage", { query: { period, from, to } }),
   routers: () => call<RouterProfile[]>("list_routers"),
   aiProfiles: () => call<AiProfile[]>("list_ai_profiles"),
   saveAiProfile: (profile: AiProfile, apiKey?: string) =>
@@ -190,6 +256,10 @@ export const desktop = {
   onForecast: (handler: (forecast: Forecast) => void) =>
     isTauri()
       ? listen<Forecast>("zodyark://forecast", (event) => handler(event.payload))
+      : Promise.resolve(() => undefined),
+  onUsage: (handler: (usage: LiveUsage) => void) =>
+    isTauri()
+      ? listen<LiveUsage>("zodyark://usage", (event) => handler(event.payload))
       : Promise.resolve(() => undefined),
   onNavigate: (handler: (page: string) => void) =>
     isTauri()
