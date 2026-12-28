@@ -4,7 +4,7 @@
 
 Zodyark records how your internet connection behaves over time. Check whether delays coincide with failed requests, compare usage across adapters, and prepare a local report for your provider. Monitoring, diagnosis, charts and forecasting work without an account or AI service.
 
-**2.0.0 is a release candidate in this tree.** See [release notes](docs/releases/v2.0.0.md) and [published versions](https://github.com/temidayoxyz/zodyark/releases). Verify the tag and platform before installing. Older releases have a different interface.
+**Version 2.0.0** See [release notes](docs/releases/v2.0.0.md) and [published versions](https://github.com/temidayoxyz/zodyark/releases). Verify the tag and platform before installing. Older releases have a different interface.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-2-dark.png">

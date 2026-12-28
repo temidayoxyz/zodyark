@@ -2,7 +2,7 @@
 
 All notable changes to Zodyark are documented here.
 
-## [2.0.0] — Unreleased
+## [2.0.0]
 
 - Added collapsible navigation, time-aware Home, interactive interval averages and diagnostic confidence.
 - Added optional streamed AI responses and on-demand Linux TCP process sampling.
