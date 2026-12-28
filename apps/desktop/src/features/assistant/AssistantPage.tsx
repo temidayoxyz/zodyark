@@ -38,13 +38,21 @@ export function AssistantPage({ state }: { state: BootstrapState }) {
   const profiles = useQuery({ queryKey: ["ai-profiles"], queryFn: desktop.aiProfiles });
   const [configuring, setConfiguring] = useState(false);
   const [question, setQuestion] = useState("Explain what is affecting my connection right now.");
-  const [selected, selectProfile] = useState<string | null>(() =>
-    localStorage.getItem("defaultProfile"),
-  );
+  const [selected, selectProfile] = useState<string | null>(() => {
+    try {
+      return window.localStorage?.getItem("defaultProfile") ?? null;
+    } catch {
+      return null;
+    }
+  });
   function setSelected(id: string | null) {
     selectProfile(id);
-    if (id) localStorage.setItem("defaultProfile", id);
-    else localStorage.removeItem("defaultProfile");
+    try {
+      if (id) window.localStorage?.setItem("defaultProfile", id);
+      else window.localStorage?.removeItem("defaultProfile");
+    } catch {
+      // Keep the selected profile in memory when persistence is blocked.
+    }
   }
   const [provider, setProvider] = useState(providers[0]!);
   const [hours, setHours] = useState(0);

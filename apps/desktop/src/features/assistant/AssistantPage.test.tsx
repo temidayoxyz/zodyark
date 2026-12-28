@@ -5,7 +5,21 @@ import { desktop } from "../../lib/desktop";
 import { AssistantPage } from "./AssistantPage";
 import { local, providers } from "./providers";
 import type { AiProfile, BootstrapState } from "../../types-generated/contracts";
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+it("opens provider setup without browser storage", async () => {
+  vi.stubGlobal("localStorage", undefined);
+  vi.spyOn(desktop, "aiProfiles").mockResolvedValue([]);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <AssistantPage state={await desktop.bootstrap()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByText("Configure a provider"));
+  expect(await screen.findByText("List local models")).toBeVisible();
+});
 it("keeps remote presets on TLS and restricts local classification", () => {
   for (const p of providers.filter((p) => p.id !== "custom"))
     expect(local(p.endpoint) ? p.id : new URL(p.endpoint).protocol).toBe(
