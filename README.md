@@ -38,7 +38,7 @@ Use Ctrl+K or Command+K to find any view. Use the sidebar toggle or Ctrl/Command
 
 Open Assistant, add a provider and verify the full endpoint. For Ollama, start the local server with an installed model and select **List local models**. For LM Studio, load a model and enable its local server. For a hosted provider, browse models.dev or enter a supported text model manually. Add the API key in the password field. The selected profile becomes the default.
 
-Enable streaming when creating a compatible profile to see the response as it arrives. Stop cancels the pending request. The inference test sends a fixed prompt without measurements and can incur charges. For analysis, select current evidence or add a sampled 24-hour or seven-day summary. Preview the payload, check the destination and send explicitly. Avoid putting sensitive details in the question. See [provider configuration](docs/ai-providers.md).
+Enable streaming when creating a compatible profile to see the response as it arrives. Cancel stops the pending request. The inference test sends a fixed prompt without measurements and can incur charges. For analysis, select current evidence or add a sampled 24-hour or seven-day summary. Preview the payload, check the destination and send explicitly. Avoid putting sensitive details in the question. See [provider configuration](docs/ai-providers.md).
 
 ## Privacy
 
