@@ -21,7 +21,7 @@ Monitoring resolves `one.one.one.one` and makes small, bounded reachability/late
 
 ## Optional AI traffic
 
-AI traffic occurs only when the user chooses a profile and submits a request. The payload preview shows exactly which current/recent measurements and diagnosis fields will be sent. External endpoints require HTTPS. Ollama and LM Studio may use loopback HTTP. Responses are treated as untrusted Markdown and sanitized before display.
+Model browsing contacts models.dev only on request. Local discovery reads a loopback model list. Inference tests send a fixed prompt without observations. The normal preview contains the question, diagnosis, selected measurements and optional historical aggregates. Provider answers appear as untrusted text. See [AI configuration](ai-providers.md). The selected profile UUID is saved in webview preferences. SQLite metadata and exports are not encrypted by Zodyark.
 
 ## Router traffic
 

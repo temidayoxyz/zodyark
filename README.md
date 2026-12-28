@@ -1,80 +1,63 @@
-# Zodyark
+<p align="center"><img src="apps/desktop/src-tauri/icons/128x128.png" width="84" alt="Zodyark"></p>
 
-[![CI](https://github.com/temidayoxyz/zodyark/actions/workflows/ci.yml/badge.svg)](https://github.com/temidayoxyz/zodyark/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/temidayoxyz/zodyark?display_name=tag)](https://github.com/temidayoxyz/zodyark/releases/latest)
-[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](LICENSE)
+# Zodyark 2.0
 
-**Know what your internet is doing.**
+Zodyark records how your internet connection behaves over time. Check whether delays coincide with failed requests, compare usage across adapters, and prepare a local report for your provider. Monitoring, diagnosis, charts and forecasting work without an account or AI service.
 
-Zodyark is a local-first desktop utility that tells you whether your connection is healthy, what is probably wrong, and when recurring slow periods may improve. It works without an account, router login, cloud backend, or AI provider.
+**2.0.0 is a release candidate in this tree.** See [release notes](docs/releases/v2.0.0.md) and [published versions](https://github.com/temidayoxyz/zodyark/releases). Verify the tag and platform before installing. Older releases have a different interface.
 
-[Download Zodyark for Windows](https://github.com/temidayoxyz/zodyark/releases/latest/download/Zodyark_1.1.0_x64-setup.exe) · [Release notes](https://github.com/temidayoxyz/zodyark/releases/latest) · [Report a problem](https://github.com/temidayoxyz/zodyark/issues/new/choose)
+## Install and start
 
-![Zodyark overview](docs/screenshots/overview.png)
+The build matrix targets Windows x64 (NSIS and MSI), macOS Intel and Apple silicon (app and DMG), and Linux x64 (Debian package and AppImage). Check the [engineering report](docs/engineering-2.0.md) for validation scope. An unsigned development package is unsuitable for managed deployment.
 
-> The screenshot uses the development-only presentation fixture. Packaged builds use the native Rust monitoring engine and never fabricate measurements.
+- On Windows, choose the matching setup executable or MSI from a verified release. Normal checks require no administrator access.
+- On macOS, open the matching notarized disk image and copy Zodyark into Applications.
+- On Debian-based Linux, install a trusted local package with `sudo apt install ./Zodyark_2.0.0_amd64.deb`. Package installation requires system privileges. Run the application as your regular user.
 
-## What it does
+On first launch, choose monitoring preferences. Allow outbound DNS, TCP and HTTPS checks on networks you are authorized to monitor. Notifications and start at login are optional. No packet capture driver is needed. Closing the window can keep Zodyark in the tray. Choose Quit to stop the process.
 
-- Continuously checks DNS, TCP, and small HTTPS targets through an independent-provider quorum.
-- Tracks data usage per network adapter on this computer, with daily, weekly, monthly, and yearly views and an optional monthly data cap.
-- Optionally measures whole-network usage — phones and other devices combined — from a router's UPnP byte counters (Experimental, off by default).
-- Produces deterministic health scores, activity suitability, and evidence-first diagnoses.
-- Builds half-hour “Internet Weather” forecasts locally from your own connection history.
-- Keeps history in local SQLite storage with configurable retention and one-click deletion.
-- Exports selected periods as CSV, JSON, or self-contained HTML reports.
-- Runs from the system tray with a compact status panel and debounced outage notifications.
-- Optionally asks OpenAI, Anthropic, Gemini, Ollama, LM Studio, or a custom provider for an explanation only after you submit a request.
+## Investigate a connection
 
-Zodyark deliberately leaves throughput unmeasured until a documented, consented provider is configured. It will not disguise a large transfer as a routine quality check. Router integration is also optional; no hardware-specific support is claimed without verified real-device fixtures.
+1. **Overview** shows a score out of 100, probe latency, variation, failed checks and resolver timing. When usage tracking is on, wait for two adapter samples to see transfer rates. These rates describe traffic and cannot establish maximum connection speed.
+2. **Diagnosis** explains which observations support a finding. A failed probe can reflect a blocked destination. It cannot identify a responsible party by itself.
+3. **Timeline** covers one hour through 30 days. Drag to zoom, double-click to reset or use the latest-samples table. Summaries describe sampled observations. Unobserved periods do not count as downtime.
+4. **Data usage** groups local counters by adapter and period. A monthly cap is optional. Virtual interfaces and router totals may overlap. Experimental gateway polling requires opt-in and compatible UPnP hardware.
+5. **Internet Weather** estimates risk in half-hour windows from this computer's history. Allow at least a day and enough comparable samples. Switching networks can confound the estimate.
+6. **Reports** exports CSV measurements or JSON and self-contained HTML summaries. Choose a new filename. Narrow the range if it contains 10,000 or more observations.
 
-## Privacy by default
+Use Ctrl+K or Command+K to find any view. Settings includes system, light and dark themes, retention and deletion. Pausing connection checks leaves usage tracking active until disabled separately.
 
-- No account, telemetry, analytics SDK, or Zodyark-hosted service.
-- Measurements and forecasts stay on the device.
-- AI traffic is opt-in and has a payload preview.
-- Provider credentials live in the operating system credential vault, not SQLite.
-- External provider endpoints require HTTPS; plaintext HTTP is accepted only on loopback.
+## Optional AI
 
-Read the complete [privacy model](docs/privacy.md) and [security policy](SECURITY.md).
+Open Assistant, add a provider and verify the full endpoint. For Ollama, start the local server with an installed model and select **List local models**. For LM Studio, load a model and enable its local server. For a hosted provider, browse models.dev or enter a supported text model manually. Add the API key in the password field. The selected profile becomes the default.
 
-## Install
+The inference test sends a fixed prompt without measurements and can incur charges. For analysis, select current evidence or add a sampled 24-hour or seven-day summary. Preview the payload, check the destination and send explicitly. Avoid putting sensitive details in the question. See [provider configuration](docs/ai-providers.md).
 
-### Windows
+## Privacy
 
-Download `Zodyark_1.0.0_x64-setup.exe` from the [latest release](https://github.com/temidayoxyz/zodyark/releases/latest). The installer is per-user and does not require administrator access for normal monitoring.
+Rust manages the OS credential vault and stores history and profile metadata in `zodyark.db` in the Tauri application data directory for `xyz.temidayo.zodyark`. SQLite is not encrypted by Zodyark. Use disk encryption and protect backups. Routine probes reveal your IP to their destinations. Catalog browsing, local discovery and inference have separate user actions. Review reports before sharing. See [data flows](docs/privacy.md) and [security reporting](SECURITY.md).
 
-The initial community build is not Authenticode-signed. Windows may display an “Unknown publisher” warning; verify the SHA-256 checksum published with the release before installing.
+## Build from source
 
-### Build from source
+Install Git, current Node.js LTS, pnpm 11.9.0, stable Rust with rustfmt and Clippy, and the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS. Windows needs MSVC and WebView2. macOS needs Xcode tools. Linux needs GTK 3, WebKitGTK 4.1, appindicator, librsvg, a Secret Service implementation and packaging tools.
 
-Prerequisites: Node.js LTS, pnpm 11, stable Rust, and the [Tauri 2 platform prerequisites](https://v2.tauri.app/start/prerequisites/).
-
-```bash
+```sh
+git clone https://github.com/temidayoxyz/zodyark.git
+cd zodyark
 pnpm install --frozen-lockfile
 pnpm tauri:dev
 ```
 
-Run all source quality gates:
+Run `pnpm dev` only for frontend development. Its browser fixture cannot perform native monitoring. Use `pnpm check` for formatting, lint, type checks and tests. Rust integration tests bind a temporary loopback socket. Run `pnpm build` for frontend assets and `pnpm tauri:build` for native bundles under `target/release/bundle`. See [release checklist](docs/release.md).
 
-```bash
-pnpm check
-```
+React, TypeScript, TanStack Query, Zustand and uPlot live in `apps/desktop/src`. The Tauri coordinator in `apps/desktop/src-tauri` owns commands, events, tray and lifecycle. Workspace crates isolate probes, OS counters, scoring, diagnosis, forecasting, SQLx storage, reports, routers and optional inference. Regenerate changed Rust DTOs with `pnpm bindings:generate`.
 
-Create native packages for the current operating system:
+## Troubleshooting and contributing
 
-```bash
-pnpm tauri:build
-```
+- Missing readings may mean blocked probes, sleeping adapters or insufficient history. Check OS network permissions and run the manual test.
+- If keys fail to save, unlock the OS vault. Check the endpoint, model access, server port and provider limits before retrying inference.
+- If startup fails after an interruption, quit fully and back up the application data directory including SQLite sidecar files before attempting repair. See [troubleshooting](docs/troubleshooting.md).
 
-## Architecture
+Read [CONTRIBUTING](CONTRIBUTING.md) and [DESIGN](DESIGN.md). Include tests and sanitized reproductions with changes. Keep real network identifiers and API keys out of fixtures and issues.
 
-The React interface talks to a deliberately small typed Tauri command surface. Monitoring, scoring, diagnosis, forecasting, persistence, reporting, provider calls, and secret handling stay in Rust workspace crates.
-
-See the [architecture](docs/architecture.md), [scoring and forecast model](docs/scoring-and-forecast.md), [development guide](DEVELOPMENT.md), and [implementation status](IMPLEMENTATION_STATUS.md).
-
-## Contributing
-
-Bug reports and focused pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) before contributing and use private vulnerability reporting for security issues.
-
-Zodyark is licensed under either the [MIT License](LICENSE-MIT) or [Apache License 2.0](LICENSE-APACHE), at your option.
+Dual licensed under [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE). See [third-party notices](THIRD_PARTY_NOTICES.md).
