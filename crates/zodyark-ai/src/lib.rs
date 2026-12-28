@@ -538,6 +538,11 @@ mod tests {
                 (429, "{}"),
                 (200, "not-json"),
                 (200, r#"{"response":"ok"}"#),
+                (
+                    200,
+                    "{\"response\":\"one \"}\n{\"response\":\"two\",\"done\":true}\n",
+                ),
+                (200, "{\"response\":\"partial\"}\n"),
             ] {
                 let (mut socket, _) = listener.accept()?;
                 let mut request = [0; 8192];
@@ -577,6 +582,33 @@ mod tests {
         assert!(matches!(send().await, Err(AiError::RateLimit)));
         assert!(matches!(send().await, Err(AiError::MalformedResponse(_))));
         assert_eq!(send().await?.text, "ok");
+        p.streaming = true;
+        let mut seen = String::new();
+        let answer = client
+            .send(
+                &p,
+                &context,
+                None,
+                &secrets,
+                CancellationToken::new(),
+                |s| seen.push_str(s),
+            )
+            .await?;
+        assert_eq!(answer.text, "one two");
+        assert_eq!(answer.text, seen);
+        assert!(matches!(
+            client
+                .send(
+                    &p,
+                    &context,
+                    None,
+                    &secrets,
+                    CancellationToken::new(),
+                    |_| {}
+                )
+                .await,
+            Err(AiError::MalformedResponse(_))
+        ));
         server.join().map_err(|_| "test server failed")??;
         Ok(())
     }
