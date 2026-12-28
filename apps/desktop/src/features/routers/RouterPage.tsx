@@ -1,11 +1,13 @@
+import { useUiStore } from "../../stores/ui-store";
 import { useQuery } from "@tanstack/react-query";
-import { Cable, Check, ExternalLink, LockKeyhole, RadioTower, Router } from "lucide-react";
+import { Cable, Check, LockKeyhole, RadioTower, Router } from "lucide-react";
 import { EmptyState } from "../../components/EmptyState";
 import { InlineError } from "../../components/InlineError";
 import { desktop } from "../../lib/desktop";
 import { titleCase } from "../../lib/format";
 
 export function RouterPage() {
+  const setPage = useUiStore((s) => s.setPage);
   const routers = useQuery({ queryKey: ["routers"], queryFn: desktop.routers });
   return (
     <div className="page router-page">
@@ -20,14 +22,15 @@ export function RouterPage() {
       {routers.isError && (
         <InlineError error={routers.error} retry={() => void routers.refetch()} />
       )}
-      {routers.data?.length ? (
+      {routers.isPending ? (
+        <p role="status">Reading local router profiles…</p>
+      ) : routers.isError ? null : routers.data?.length ? (
         <div className="router-grid">
           {routers.data.map((router) => (
             <section className="surface router-card" key={router.id}>
               <div className="router-card-head">
                 <div>
                   <Router size={21} />
-                  <span className="live-dot" />
                 </div>
                 <small>{router.hardware_verified ? "Hardware verified" : "Experimental"}</small>
               </div>
@@ -41,7 +44,9 @@ export function RouterPage() {
                   </span>
                 ))}
               </div>
-              <button className="button">Test connection</button>
+              <button className="button" onClick={() => setPage("usage")}>
+                View measured usage
+              </button>
             </section>
           ))}
         </div>
@@ -78,21 +83,12 @@ export function RouterPage() {
             <div>
               <strong>No hardware-verified adapter is bundled in this build.</strong>
               <p>
-                Adding an unverified router would create a false support claim. Adapter authors can
-                use sanitized fixtures and the documented capability boundary.
+                On a network you manage, enable experimental router polling in Data usage settings
+                to read supported gateway counters.
               </p>
             </div>
-            <button
-              className="button"
-              onClick={() =>
-                window.open(
-                  "https://github.com/temidayoxyz/zodyark/blob/main/docs/router-adapters.md",
-                  "_blank",
-                )
-              }
-            >
-              <ExternalLink size={14} />
-              Adapter guide
+            <button className="button" onClick={() => setPage("settings")}>
+              Open settings
             </button>
           </div>
         </section>
