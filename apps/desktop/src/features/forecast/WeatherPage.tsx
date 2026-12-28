@@ -1,9 +1,18 @@
+import { useState } from "react";
 import { CalendarClock, Clock3, ShieldCheck, TrendingUp } from "lucide-react";
 import { clockTime, confidenceLabel, metric } from "../../lib/format";
 import type { Forecast } from "../../types-generated/contracts";
 
 export function WeatherPage({ forecast }: { forecast: Forecast }) {
-  const windows = forecast.windows.slice(0, 12);
+  const [hours, setHours] = useState(3);
+  const end = new Date(forecast.generated_at).getTime() + hours * 3600000;
+  const windows =
+    forecast.readiness === "learning"
+      ? []
+      : forecast.windows.filter((item) => Date.parse(item.starts_at) < end).slice(0, hours * 2);
+  const best = windows
+    .filter((w) => w.expected_score !== null)
+    .sort((a, b) => (b.expected_score ?? 0) - (a.expected_score ?? 0))[0]?.starts_at;
   const riskWindow = windows.reduce<(typeof windows)[number] | null>(
     (worst, item) =>
       !worst || item.poor_connection_probability > worst.poor_connection_probability ? item : worst,
@@ -21,13 +30,13 @@ export function WeatherPage({ forecast }: { forecast: Forecast }) {
         <div>
           <h1 className="page-title">Internet Weather</h1>
           <p className="page-subtitle">
-            A local statistical forecast of this network—not weather data and never a certainty.
+            Estimates from this computer’s history. Network changes can affect accuracy.
           </p>
         </div>
       </header>
       <section className="weather-hero surface">
         <div>
-          <span className="eyebrow">Next three hours</span>
+          <span className="eyebrow">Next {hours} hours</span>
           <h2>{riskWindow?.label ?? "Learning this network"}</h2>
           <p>{forecast.disclosure}</p>
         </div>
@@ -47,15 +56,25 @@ export function WeatherPage({ forecast }: { forecast: Forecast }) {
         <div className="surface-heading">
           <div>
             <h2>Connection outlook</h2>
-            <p>30-minute windows · Current time marked at the left edge</p>
+            <p>30-minute windows · gaps indicate insufficient history</p>
           </div>
           <div className="segmented">
-            <button className="active">Next 3 hours</button>
-            <button>Rest of today</button>
-            <button disabled={forecast.readiness !== "established_forecast"}>Tomorrow</button>
+            {[1, 3, 6].map((n) => (
+              <button
+                key={n}
+                aria-pressed={hours === n}
+                className={hours === n ? "active" : ""}
+                onClick={() => setHours(n)}
+              >
+                {n}h
+              </button>
+            ))}
           </div>
         </div>
         <div className="forecast-timeline" aria-label="Forecast timeline">
+          {!windows.length && (
+            <p className="page-subtitle">Waiting for comparable measurements in this period.</p>
+          )}
           {windows.map((window, index) => (
             <article
               className={`forecast-window state-${window.expected_condition} ${index === 0 ? "current" : ""}`}
@@ -64,7 +83,7 @@ export function WeatherPage({ forecast }: { forecast: Forecast }) {
               <time>{clockTime(window.starts_at)}</time>
               <div className="weather-glyph">
                 <span />
-                <i style={{ width: `${Math.max(7, window.poor_connection_probability * 100)}%` }} />
+                <i style={{ width: `${window.poor_connection_probability * 100}%` }} />
               </div>
               <strong>{window.label}</strong>
               <span>{Math.round(window.poor_connection_probability * 100)}% risk</span>
@@ -87,11 +106,11 @@ export function WeatherPage({ forecast }: { forecast: Forecast }) {
             <ShieldCheck size={17} />
           </div>
           <div className="weather-detail">
-            {forecast.best_window_start ? (
+            {best ? (
               <>
                 <Clock3 size={29} />
                 <div>
-                  <strong>Starting around {clockTime(forecast.best_window_start)}</strong>
+                  <strong>Starting around {clockTime(best)}</strong>
                   <p>Choose this period for a meeting or larger task when your schedule allows.</p>
                 </div>
               </>

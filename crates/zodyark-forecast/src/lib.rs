@@ -126,7 +126,13 @@ pub fn generate_forecast(
         .and_then(|value| value.with_nanosecond(0))
         .unwrap_or(now);
     let mut windows = Vec::with_capacity(window_count);
-    for index in 0..window_count {
+    // Current conditions alone are not a historical forecast.
+    let available = if ready == ForecastReadiness::Learning {
+        0
+    } else {
+        window_count
+    };
+    for index in 0..available {
         let starts_at = base + Duration::minutes(i64::try_from(index).unwrap_or(0) * 30);
         let comparable: Vec<&NetworkSnapshot> = history
             .iter()
@@ -139,6 +145,9 @@ pub fn generate_forecast(
                             == (starts_at.weekday().number_from_monday() <= 5))
             })
             .collect();
+        if comparable.len() < 3 {
+            continue;
+        }
         let historical_score = if comparable.is_empty() {
             None
         } else {
@@ -279,6 +288,7 @@ mod tests {
         let now = Utc::now();
         let value = generate_forecast(&[], None, now, 6);
         assert_eq!(value.readiness, ForecastReadiness::Learning);
+        assert_eq!(value.windows.len(), 0);
         assert!(
             value
                 .windows
