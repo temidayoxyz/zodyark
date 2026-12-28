@@ -22,17 +22,26 @@ def main():
         page.get_by_text("Start monitoring", exact=True).click()
         page.locator(".overview-page").wait_for()
         nav = page.get_by_role("navigation", name="Main navigation")
+        page.get_by_role("button", name="Collapse sidebar").click()
+        nav.get_by_role("button", name="Settings", exact=True).click()
+        page.get_by_role("heading", name="Settings", exact=True).first.wait_for()
+        page.keyboard.press("Control+Backslash")
+        page.get_by_role("button", name="Collapse sidebar").wait_for()
+        nav.get_by_role("button", name="Overview", exact=True).click()
+        page.get_by_role("button", name="Jitter").click()
+        assert page.get_by_label("Chart metric", exact=True).input_value() == "1"
+        page.locator(".bars").press("ArrowLeft")
+        page.locator(".bars output").wait_for()
         for theme in ["light", "dark"]:
             page.emulate_media(color_scheme=theme, reduced_motion="reduce")
             for width, height in [(920, 640), (1180, 760)]:
                 page.set_viewport_size({"width": width, "height": height})
                 for name in VIEWS:
                     nav.get_by_role("button", name=name, exact=True).click()
-                    title = name
                     if name == "Overview":
                         page.locator(".overview-page h1").wait_for()
                     else:
-                        page.get_by_role("heading", name=title, exact=True).first.wait_for()
+                        page.get_by_role("heading", name=name, exact=True).first.wait_for()
                     overflow = page.locator(".main-region").evaluate(
                         "element => element.scrollWidth - element.clientWidth"
                     )
