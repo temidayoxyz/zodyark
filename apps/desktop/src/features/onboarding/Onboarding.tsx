@@ -1,3 +1,4 @@
+import { Signal } from "../../components/Signal";
 import * as Switch from "@radix-ui/react-switch";
 import {
   ArrowLeft,
@@ -83,12 +84,17 @@ export function Onboarding({ initialSettings, saving, onComplete }: OnboardingPr
     <main className="onboarding-shell">
       <section className="onboarding-card" aria-labelledby="onboarding-title">
         <div className="onboarding-top">
+          <Signal />
           <Brand />
           <span>Local setup</span>
         </div>
         <div className="step-track" aria-label={`Step ${step + 1} of ${steps.length}`}>
           {steps.map((label, index) => (
-            <div className={`step-marker ${index <= step ? "active" : ""}`} key={label}>
+            <div
+              className={`step-marker ${index <= step ? "active" : ""}`}
+              key={label}
+              aria-current={index === step ? "step" : undefined}
+            >
               <span>{index < step ? <Check size={11} /> : index + 1}</span>
               <em>{label}</em>
             </div>
@@ -108,8 +114,8 @@ export function Onboarding({ initialSettings, saving, onComplete }: OnboardingPr
                 network evidence into practical answers.
               </p>
               <div className="truth-line">
-                <span>Works with every ordinary internet connection.</span>
-                <span>Gets deeper information from supported routers.</span>
+                <span>No account required</span>
+                <span>Optional router and AI connections</span>
               </div>
             </div>
           )}
@@ -258,13 +264,6 @@ export function Onboarding({ initialSettings, saving, onComplete }: OnboardingPr
                   <ArrowRight size={16} />
                 </button>
               </div>
-              <button
-                className="button primary finish-button"
-                onClick={() => finish()}
-                disabled={saving}
-              >
-                {saving ? "Saving…" : "Start monitoring"}
-              </button>
             </div>
           )}
         </div>
@@ -282,7 +281,13 @@ export function Onboarding({ initialSettings, saving, onComplete }: OnboardingPr
               <ArrowRight size={15} />
             </button>
           ) : (
-            <span />
+            <button
+              className="button primary finish-button"
+              onClick={() => finish()}
+              disabled={saving}
+            >
+              {saving ? "Saving…" : "Start monitoring"}
+            </button>
           )}
         </div>
       </section>

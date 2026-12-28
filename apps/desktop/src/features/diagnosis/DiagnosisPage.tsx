@@ -1,3 +1,4 @@
+import { DotMeter } from "../../components/DotMeter";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -34,12 +35,20 @@ export function DiagnosisPage({
         <div className={`diagnosis-icon severity-${diagnosis.severity}`}>
           {healthy ? <CheckCircle2 size={26} /> : <AlertTriangle size={26} />}
         </div>
-        <div>
+        <div className="finding-text">
           <span>
             {confidenceLabel(diagnosis.confidence)} · Updated {relativeTime(diagnosis.created_at)}
           </span>
           <h2>{diagnosis.title}</h2>
           <p>{diagnosis.explanation}</p>
+        </div>
+        <DotMeter score={diagnosis.confidence * 100} label="Confidence" unit="%" />
+        <div className="impact-count">
+          <strong>
+            {impacted.length}
+            <small> / {activities.length}</small>
+          </strong>
+          <span>Activities affected</span>
         </div>
       </section>
       <div className="diagnosis-grid">

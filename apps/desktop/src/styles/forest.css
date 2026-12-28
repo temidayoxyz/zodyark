@@ -479,30 +479,28 @@
   margin: -24px -24px -52px;
   padding: 38px 28px 85px;
   color: white;
+}
+.overview-page .page-header,
+.onboarding-top {
+  isolation: isolate;
+  overflow: hidden;
+  position: relative;
+  color: white;
   background:
-    radial-gradient(
-      ellipse 35% 185% at 55% 65%,
-      #b6e454 0%,
-      #609f27 38%,
-      #195620 68%,
-      transparent 100%
-    ),
-    linear-gradient(105deg, #07140d, #0e300f 52%, #05140b);
+    radial-gradient(ellipse 32% 120% at 60% 112%, #9edd53, #22814b 47%, transparent 100%),
+    linear-gradient(110deg, #071d17, #0c4635 58%, #071b16);
 }
-.folds {
+.signal {
   position: absolute;
-  inset: 0 39% 0 8%;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   z-index: -1;
-  opacity: 0.87;
-  mask-image: linear-gradient(90deg, transparent, #000 38%, #000 73%, transparent);
-}
-.folds i {
-  position: absolute;
-  height: 130%;
-  width: 11%;
-  background: linear-gradient(90deg, #00170805, #041908ce 96%, #cbff7736);
-  transform: skewX(16deg);
-  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+  fill: none;
+  stroke: #c8ff8e;
+  stroke-width: 0.8;
+  opacity: 0.72;
+  mask-image: linear-gradient(90deg, transparent 18%, #000 53%, transparent 87%);
 }
 .overview-page .page-title {
   font-size: clamp(27px, 2.8vw, 38px);
@@ -626,5 +624,193 @@
   }
   .sidebar .nav {
     gap: 3px;
+  }
+}
+.onboarding-shell {
+  height: 100vh;
+  min-height: 0;
+  background: radial-gradient(ellipse at 80% 12%, #174734, transparent 60%), #091811;
+}
+.onboarding-card {
+  border: none;
+  border-radius: 23px;
+  min-height: min(650px, calc(100vh - 48px));
+  margin: auto;
+}
+.onboarding-top {
+  padding: 24px 30px;
+}
+.onboarding-top .brand {
+  font-size: 21px;
+  font-weight: 620;
+  letter-spacing: -0.04em;
+  padding: 0;
+}
+.onboarding-top > span {
+  color: #e9fff0;
+}
+.step-track {
+  padding: 19px 30px;
+  background: var(--surface-raised);
+}
+.step-marker {
+  font-size: 12px;
+}
+.step-marker em {
+  position: relative;
+  background: var(--surface-raised);
+  z-index: 1;
+  padding-right: 10px;
+}
+.step-marker.active > span {
+  color: white;
+  background: var(--action);
+  border-color: var(--action);
+}
+.step-marker[aria-current="step"] {
+  font-weight: 650;
+}
+.onboarding-content {
+  padding: 22px 44px;
+}
+.onboarding-panel h1 {
+  font-weight: 560;
+  font-size: 30px;
+}
+.welcome-panel h1 {
+  font-size: 43px;
+  max-width: 480px;
+  letter-spacing: -0.055em;
+}
+.onboarding-symbol {
+  background: var(--wash);
+  color: var(--good);
+  border: none;
+}
+.onboarding-panel .eyebrow {
+  color: var(--good);
+}
+.truth-line {
+  font-size: 12px;
+  justify-content: flex-start;
+  gap: 30px;
+}
+.truth-line span:before {
+  content: "✓";
+  color: var(--good);
+  margin-right: 7px;
+}
+.onboarding-actions .finish-button {
+  margin: 0;
+}
+@media (max-height: 710px) {
+  .onboarding-shell {
+    padding: 10px;
+  }
+  .onboarding-top {
+    padding: 16px 24px;
+  }
+  .step-track {
+    padding: 12px 24px;
+  }
+  .onboarding-content {
+    padding: 15px 30px;
+  }
+  .onboarding-symbol {
+    margin-bottom: 10px;
+  }
+  .onboarding-actions {
+    padding-block: 12px;
+  }
+}
+.summary-grid .surface:first-child,
+.weather-hero {
+  background: linear-gradient(120deg, #092a1b, #196845);
+  color: white;
+  --text-muted: #d7ecdd;
+  --text-secondary: #f0fff3;
+}
+.summary-grid .surface:first-child strong,
+.weather-stat strong {
+  color: #c3f77a;
+}
+.summary-grid strong {
+  font-weight: 530;
+  font-size: 22px;
+  letter-spacing: -0.04em;
+}
+.surface-heading h2 {
+  font-size: 16px;
+  font-weight: 595;
+  letter-spacing: -0.03em;
+}
+.weather-stat small {
+  font-size: 12px;
+}
+.weather-hero h2 {
+  font-weight: 545;
+}
+.diagnosis-hero {
+  display: grid;
+  grid-template-columns: 1fr minmax(190px, 32%) 0.65fr;
+  align-items: center;
+  background:
+    radial-gradient(ellipse 49% 160% at 55% 90%, #427bd9, transparent 84%),
+    linear-gradient(#0b3923, #298060);
+  color: white;
+  --text-secondary: white;
+  --text-muted: #defff0;
+  --dots: white;
+  padding: 36px 27px;
+  gap: 24px;
+}
+.diagnosis-hero .meter {
+  width: 100%;
+}
+.diagnosis-hero .meter span {
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: white;
+}
+.diagnosis-hero .diagnosis-icon {
+  position: absolute;
+  width: 30px;
+  height: 30px;
+  background: transparent;
+  color: white;
+  align-self: start;
+}
+.diagnosis-hero .finding-text > span {
+  display: block;
+  margin: 5px 0 12px 36px;
+}
+.diagnosis-hero h2 {
+  font-weight: 540;
+  line-height: 1.14;
+}
+.impact-count {
+  text-align: right;
+}
+.impact-count strong {
+  font-size: 38px;
+  display: block;
+  font-weight: 520;
+  letter-spacing: -0.05em;
+}
+.impact-count small {
+  font-size: 19px;
+  color: #dff9ed;
+}
+.impact-count span {
+  font-size: 11px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+@media (max-width: 1030px) {
+  .diagnosis-hero {
+    grid-template-columns: 1fr 190px 115px;
+    padding: 24px 16px;
+    gap: 15px;
   }
 }

@@ -1,3 +1,4 @@
+import { DotMeter } from "../../components/DotMeter";
 import { useState } from "react";
 import { ArrowUpRight, Timer, AudioLines, Unplug, Globe2 } from "lucide-react";
 import type { NetworkSnapshot } from "../../types-generated/contracts";
@@ -159,26 +160,7 @@ export function Performance({
               <ArrowUpRight size={17} />
             </button>
           </div>
-          <div className="meter">
-            <svg viewBox="0 0 240 126" aria-hidden="true">
-              {Array.from({ length: 61 }, (_, i) => (
-                <g
-                  key={i}
-                  transform={`rotate(${i * 3} 120 120)`}
-                  fill={score !== null && score > 0 && i <= score * 0.6 ? "#c2ff90" : "#ffffff36"}
-                >
-                  {[7, 14, 21, 28].map((x) => (
-                    <circle key={x} cx={x} cy="120" r="2.05" />
-                  ))}
-                </g>
-              ))}
-            </svg>
-            <b>
-              {score === null ? "—" : Math.round(score)}
-              <small>/100</small>
-            </b>
-            <span>{titleCase(snapshot.condition)}</span>
-          </div>
+          <DotMeter score={score} label={titleCase(snapshot.condition)} unit="/100" />
           <p>
             {titleCase(snapshot.confidence)} confidence ·{" "}
             {snapshot.sample_quality.independent_targets} targets

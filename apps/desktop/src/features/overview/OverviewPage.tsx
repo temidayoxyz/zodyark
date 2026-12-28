@@ -1,3 +1,4 @@
+import { Signal } from "../../components/Signal";
 import { useEffect, useState } from "react";
 import {
   Globe,
@@ -63,11 +64,7 @@ export function OverviewPage({ state, recentSnapshots, onNavigate, onRefresh }: 
   return (
     <div className="page overview-page">
       <header className="page-header">
-        <div className="folds" aria-hidden="true">
-          {Array.from({ length: 17 }, (_, i) => (
-            <i key={i} style={{ left: i * 5 + "%", top: i * 4 + "%" }} />
-          ))}
-        </div>
+        <Signal />
         <div>
           <div className="network-line">
             <h1 className="page-title">
