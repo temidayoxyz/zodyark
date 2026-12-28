@@ -112,9 +112,17 @@ impl Storage {
         to: DateTime<Utc>,
         limit: u32,
     ) -> Result<Vec<NetworkSnapshot>, StorageError> {
+        // Rank only the covering index. Fetch JSON for selected rows only.
         let rows = sqlx::query(
-            "SELECT payload_json FROM snapshots WHERE observed_at >= ? AND observed_at <= ? \
-             ORDER BY observed_at ASC LIMIT ?",
+            "WITH ranked AS (
+                SELECT id, row_number() OVER (ORDER BY observed_at, id) AS n,
+                       (SELECT count(*) FROM snapshots WHERE observed_at >= ?1 AND observed_at <= ?2) AS total
+                FROM snapshots WHERE observed_at >= ?1 AND observed_at <= ?2
+             )
+             SELECT s.payload_json FROM ranked r JOIN snapshots s ON s.id = r.id
+             WHERE ?3 > 0 AND (total <= ?3 OR n = total OR
+                (?3 > 1 AND ((n-1)*(?3-1)) % (total-1) < ?3-1 AND n < total))
+             ORDER BY n",
         )
         .bind(from.to_rfc3339())
         .bind(to.to_rfc3339())
@@ -288,6 +296,10 @@ impl Storage {
             .execute(&mut *transaction)
             .await?
             .rows_affected();
+        sqlx::query("DELETE FROM forecasts WHERE generated_at < ?")
+            .bind(&cutoff)
+            .execute(&mut *transaction)
+            .await?;
         sqlx::query("DELETE FROM app_events WHERE occurred_at < ?")
             .bind(&cutoff)
             .execute(&mut *transaction)
@@ -296,10 +308,6 @@ impl Storage {
         Ok(snapshots + diagnoses)
     }
 
-        sqlx::query("DELETE FROM forecasts WHERE generated_at < ?")
-            .bind(&cutoff)
-            .execute(&mut *transaction)
-            .await?;
     /// Prunes measured data-usage history on its own, longer retention window
     /// so yearly views keep a full year of hourly buckets.
     pub async fn enforce_usage_retention(&self, retention_days: u16) -> Result<u64, StorageError> {
@@ -369,6 +377,32 @@ mod tests {
         };
         database.save_settings(&settings).await?;
         assert_eq!(database.load_settings().await?, settings);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn sampling_spans_requested_history() -> Result<(), StorageError> {
+        let db = Storage::in_memory().await?;
+        let start = Utc::now();
+        for i in 0..101 {
+            db.insert_snapshot(&NetworkSnapshot::unknown(start + Duration::seconds(i)))
+                .await?;
+        }
+        for limit in [0, 1, 2, 7, 100, 101, 102] {
+            let rows = db
+                .query_history(start, start + Duration::seconds(100), limit)
+                .await?;
+            assert_eq!(rows.len(), limit.min(101) as usize);
+            if limit > 1 {
+                assert_eq!(rows[0].observed_at, start);
+            }
+            if limit > 0 {
+                assert_eq!(
+                    rows[rows.len() - 1].observed_at,
+                    start + Duration::seconds(100)
+                );
+            }
+        }
         Ok(())
     }
 
