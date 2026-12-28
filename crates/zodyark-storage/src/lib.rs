@@ -296,6 +296,10 @@ impl Storage {
         Ok(snapshots + diagnoses)
     }
 
+        sqlx::query("DELETE FROM forecasts WHERE generated_at < ?")
+            .bind(&cutoff)
+            .execute(&mut *transaction)
+            .await?;
     /// Prunes measured data-usage history on its own, longer retention window
     /// so yearly views keep a full year of hourly buckets.
     pub async fn enforce_usage_retention(&self, retention_days: u16) -> Result<u64, StorageError> {
