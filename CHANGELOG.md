@@ -2,6 +2,16 @@
 
 All notable changes to Zodyark are documented here.
 
+## [2.0.0] — Unreleased
+
+- Added desktop view search, light and dark color systems and a connected Z icon.
+- Added local adapter rates, range-wide timeline sampling and evidence previews for reports.
+- Fixed monitoring pause state, disabled-interval accounting and forecast retention.
+- Added provider presets, catalog and local model discovery, inference testing and cancellation.
+- Protected existing report files and pinned AI requests to reviewed evidence.
+
+See [Zodyark 2.0 release notes](docs/releases/v2.0.0.md).
+
 ## [1.1.0] - 2026-08-21
 
 ### Added

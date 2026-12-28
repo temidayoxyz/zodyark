@@ -45,15 +45,20 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - id: notes
+        run: node scripts/check-release.mjs
       - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm test
+      - run: cargo test --workspace --locked
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: apps/desktop
           tagName: v__VERSION__
-          releaseName: Zodyark v__VERSION__
-          releaseBody: See the assets below for native installers. Verify platform signatures before publishing this draft.
+          releaseName: Zodyark 2.0 (v__VERSION__)
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
