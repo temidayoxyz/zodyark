@@ -1,6 +1,6 @@
 import * as Switch from "@radix-ui/react-switch";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Bell, Database, Gauge, MonitorCog, Palette, Shield, Trash2 } from "lucide-react";
+import { Bell, Gauge, MonitorCog, Palette, Shield, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { InlineError } from "../../components/InlineError";
 import { desktop } from "../../lib/desktop";
@@ -44,6 +44,7 @@ export function SettingsPage({
   version: string;
   onSaved: () => void;
 }) {
+  const [section, setSection] = useState("Monitoring");
   const [settings, setSettings] = useState(initial);
   useEffect(() => setSettings(initial), [initial]);
   const saveSettings = useMutation({
@@ -87,33 +88,29 @@ export function SettingsPage({
       )}
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="Settings sections">
-          <button className="active">
-            <MonitorCog size={15} />
-            General
-          </button>
-          <button>
-            <Bell size={15} />
-            Notifications
-          </button>
-          <button>
-            <Database size={15} />
-            Storage
-          </button>
-          <button>
-            <Gauge size={15} />
-            Data usage
-          </button>
-          <button>
-            <Palette size={15} />
-            Appearance
-          </button>
-          <button>
-            <Shield size={15} />
-            Privacy
-          </button>
+          {Object.entries({
+            Monitoring: MonitorCog,
+            Notifications: Bell,
+            "Appearance and storage": Palette,
+            "Data usage": Gauge,
+            Privacy: Shield,
+          }).map(([name, Icon]) => (
+            <button
+              key={name}
+              aria-current={section === name ? "location" : undefined}
+              className={section === name ? "active" : ""}
+              onClick={() => {
+                setSection(name);
+                document.getElementById(name)?.focus();
+              }}
+            >
+              <Icon size={15} />
+              {name}
+            </button>
+          ))}
         </nav>
         <div className="settings-content">
-          <section className="surface settings-section">
+          <section id="Monitoring" tabIndex={-1} className="surface settings-section">
             <div className="surface-heading">
               <div>
                 <h2>Monitoring</h2>
@@ -133,9 +130,9 @@ export function SettingsPage({
                     }))
                   }
                 >
-                  <option value="data_saver">Data Saver · under about 250 KB/hour</option>
-                  <option value="balanced">Balanced · recommended</option>
-                  <option value="detailed">Detailed · frequent observations</option>
+                  <option value="data_saver">Data Saver · 60-second interval</option>
+                  <option value="balanced">Balanced · 15-second interval</option>
+                  <option value="detailed">Detailed · 5-second interval</option>
                 </select>
               </label>
               <Toggle
@@ -156,7 +153,7 @@ export function SettingsPage({
               />
             </div>
           </section>
-          <section className="surface settings-section">
+          <section id="Notifications" tabIndex={-1} className="surface settings-section">
             <div className="surface-heading">
               <div>
                 <h2>Notifications</h2>
@@ -182,7 +179,7 @@ export function SettingsPage({
               />
             </div>
           </section>
-          <section className="surface settings-section">
+          <section id="Appearance and storage" tabIndex={-1} className="surface settings-section">
             <div className="surface-heading">
               <div>
                 <h2>Appearance and storage</h2>
@@ -222,7 +219,7 @@ export function SettingsPage({
               </label>
             </div>
           </section>
-          <section className="surface settings-section">
+          <section id="Data usage" tabIndex={-1} className="surface settings-section">
             <div className="surface-heading">
               <div>
                 <h2>Data usage</h2>
@@ -288,7 +285,7 @@ export function SettingsPage({
               </label>
             </div>
           </section>
-          <section className="surface danger-section">
+          <section id="Privacy" tabIndex={-1} className="surface danger-section">
             <div>
               <Trash2 size={18} />
               <span>
