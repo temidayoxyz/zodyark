@@ -38,7 +38,8 @@ export function OverviewPage({ state, recentSnapshots, onNavigate, onRefresh }: 
   const future =
     forecast.windows.find((window) => window.poor_connection_probability >= 0.45) ??
     forecast.windows[0];
-  const stable = (snapshot.jitter_ms ?? 0) < 25 && (snapshot.packet_loss_percent ?? 0) < 3;
+  const scores = recentSnapshots.flatMap((p) => (p.health_score === null ? [] : [p.health_score]));
+  const stable = scores.length < 3 ? null : Math.max(...scores) - Math.min(...scores) <= 10;
   const explanation =
     snapshot.health_score === null
       ? "Gathering enough evidence to score this connection."
@@ -109,7 +110,7 @@ export function OverviewPage({ state, recentSnapshots, onNavigate, onRefresh }: 
           <ObservationRibbon
             condition={snapshot.condition}
             stable={stable}
-            forecastRisk={future?.poor_connection_probability ?? null}
+            forecastRisk={forecast.windows[0]?.poor_connection_probability ?? null}
           />
           <div className="mini-history">
             <span>Last 30 minutes</span>
@@ -126,24 +127,32 @@ export function OverviewPage({ state, recentSnapshots, onNavigate, onRefresh }: 
       <section className="metrics-row surface" aria-label="Current measurements">
         <MetricCard
           label="Latency"
+          samples={recentSnapshots.flatMap((p) => (p.latency_ms === null ? [] : [p.latency_ms]))}
           value={metric(snapshot.latency_ms, " ms")}
           description="Time for a small request to make a round trip. Lower is better for calls and games."
           freshness={relativeTime(snapshot.observed_at)}
         />
         <MetricCard
           label="Jitter"
+          samples={recentSnapshots.flatMap((p) => (p.jitter_ms === null ? [] : [p.jitter_ms]))}
           value={metric(snapshot.jitter_ms, " ms")}
           description="How much response time changes between checks. High variation can make live audio unstable."
           freshness={relativeTime(snapshot.observed_at)}
         />
         <MetricCard
-          label="Packet loss"
+          label="Probe loss"
+          samples={recentSnapshots.flatMap((p) =>
+            p.packet_loss_percent === null ? [] : [p.packet_loss_percent],
+          )}
           value={metric(snapshot.packet_loss_percent, "%", 1)}
           description="The share of independent checks that did not complete. Missing requests can interrupt live traffic."
           freshness={relativeTime(snapshot.observed_at)}
         />
         <MetricCard
           label="DNS"
+          samples={recentSnapshots.flatMap((p) =>
+            p.dns_latency_ms === null ? [] : [p.dns_latency_ms],
+          )}
           value={metric(snapshot.dns_latency_ms, " ms")}
           description="Time to translate a configured test name into an internet address. Zodyark does not collect browsing queries."
           freshness={relativeTime(snapshot.observed_at)}

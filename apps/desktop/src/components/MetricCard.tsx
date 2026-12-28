@@ -1,3 +1,4 @@
+import { Sparkline } from "./Sparkline";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { ArrowDownRight, ArrowRight, ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
@@ -7,6 +8,7 @@ interface MetricCardProps {
   value: ReactNode;
   description: string;
   freshness: string;
+  samples?: number[];
   trend?: "up" | "down" | "flat";
   worseWhenUp?: boolean;
 }
@@ -16,7 +18,14 @@ export function MetricCard({
   value,
   description,
   freshness,
-  trend = "flat",
+  samples = [],
+  trend = samples.length < 2
+    ? undefined
+    : samples.at(-1)! > samples.at(-2)!
+      ? "up"
+      : samples.at(-1)! < samples.at(-2)!
+        ? "down"
+        : "flat",
   worseWhenUp = true,
 }: MetricCardProps) {
   const TrendIcon = trend === "up" ? ArrowUpRight : trend === "down" ? ArrowDownRight : ArrowRight;
@@ -29,9 +38,14 @@ export function MetricCard({
           <article className="metric-card" tabIndex={0}>
             <div className="metric-topline">
               <span>{label}</span>
-              <TrendIcon aria-label={`${trend} trend`} className={`trend-${tone}`} size={15} />
+              {trend && (
+                <TrendIcon aria-label={`${trend} trend`} className={`trend-${tone}`} size={15} />
+              )}
             </div>
             <div className="metric-value">{value}</div>
+            {samples.length > 1 && (
+              <Sparkline values={samples} label={label + " · last 30 minutes"} />
+            )}
             <div className="metric-freshness">Updated {freshness}</div>
           </article>
         </Tooltip.Trigger>
