@@ -1,6 +1,12 @@
 name: Native release
 
 on:
+  workflow_dispatch:
+    inputs:
+      draft_id:
+        description: Existing GitHub draft release ID
+        required: true
+        type: string
   push:
     tags: ["v*"]
 
@@ -56,6 +62,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: apps/desktop
+          releaseId: ${{ inputs.draft_id }}
           tagName: v__VERSION__
           releaseName: Zodyark 2.0 (v__VERSION__)
           releaseBody: ${{ steps.notes.outputs.body }}
