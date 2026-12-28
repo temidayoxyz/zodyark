@@ -369,6 +369,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sustained_history_reopens_and_detects_corruption() -> Result<(), StorageError> {
+        let directory = tempfile::tempdir().map_err(sqlx::Error::Io)?;
+        let path = directory.path().join("history.db");
+        let start = Utc::now() - Duration::days(4);
+        for cycle in 0..4 {
+            let db = Storage::open(&path).await?;
+            for i in 0..3000 {
+                db.insert_snapshot(&NetworkSnapshot::unknown(
+                    start + Duration::seconds((cycle * 3000 + i) * 15),
+                ))
+                .await?;
+            }
+            let rows = db.query_history(start, Utc::now(), 1800).await?;
+            assert_eq!(rows.len(), 1800);
+            assert_eq!(rows[0].observed_at, start);
+            assert_eq!(
+                rows[1799].observed_at,
+                start + Duration::seconds(((cycle + 1) * 3000 - 1) * 15)
+            );
+            db.pool().close().await;
+        }
+        let db = Storage::open(&path).await?;
+        sqlx::query("UPDATE snapshots SET payload_json='broken' WHERE id=1")
+            .execute(db.pool())
+            .await?;
+        assert!(matches!(
+            db.query_history(start, Utc::now(), 2).await,
+            Err(StorageError::Decode(_))
+        ));
+        db.clear_history().await?;
+        assert_eq!(db.query_history(start, Utc::now(), 2).await?.len(), 0);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn settings_round_trip() -> Result<(), StorageError> {
         let database = Storage::in_memory().await?;
         let settings = AppSettings {
