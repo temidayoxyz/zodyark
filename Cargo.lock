@@ -6626,7 +6626,7 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zodyark-ai"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "chrono",
  "proptest",
@@ -6643,7 +6643,7 @@ dependencies = [
 
 [[package]]
 name = "zodyark-core"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "chrono",
  "proptest",
@@ -6656,7 +6656,7 @@ dependencies = [
 
 [[package]]
 name = "zodyark-desktop"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "chrono",
  "reqwest",
@@ -6689,7 +6689,7 @@ dependencies = [
 
 [[package]]
 name = "zodyark-diagnostics"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "chrono",
  "serde",
@@ -6700,7 +6700,7 @@ dependencies = [
 
 [[package]]
 name = "zodyark-forecast"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "chrono",
  "proptest",
@@ -6712,7 +6712,7 @@ dependencies = [
 
 [[package]]
 name = "zodyark-platform"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "keyring",
  "sysinfo",
@@ -6721,7 +6721,7 @@ dependencies = [
 
 [[package]]
 name = "zodyark-probes"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -6736,7 +6736,7 @@ dependencies = [
 
 [[package]]
 name = "zodyark-reports"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "chrono",
  "csv",
@@ -6750,7 +6750,7 @@ dependencies = [
 
 [[package]]
 name = "zodyark-router"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -6765,7 +6765,7 @@ dependencies = [
 
 [[package]]
 name = "zodyark-storage"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "chrono",
  "serde",
@@ -6784,7 +6784,7 @@ dependencies = [
 
 [[package]]
 name = "zodyark-test-support"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "chrono",
  "zodyark-core",

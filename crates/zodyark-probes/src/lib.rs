@@ -220,7 +220,11 @@ impl ProbeRunner {
         let client = Client::builder()
             .timeout(timeout_duration)
             .redirect(reqwest::redirect::Policy::limited(3))
-            .user_agent("Zodyark/0.1 connection-health-probe")
+            .user_agent(concat!(
+                "Zodyark/",
+                env!("CARGO_PKG_VERSION"),
+                " connection-health-probe"
+            ))
             .build()
             .map_err(|error| ProbeError::Http(error.to_string()))?;
         Ok(Self { client })

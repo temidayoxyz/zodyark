@@ -223,7 +223,11 @@ pub struct AiClient {
 impl AiClient {
     pub fn new() -> Result<Self, AiError> {
         Client::builder()
-            .user_agent("Zodyark/0.1 optional-ai-explainer")
+            .user_agent(concat!(
+                "Zodyark/",
+                env!("CARGO_PKG_VERSION"),
+                " optional-ai-explainer"
+            ))
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map(|client| Self { client })

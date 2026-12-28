@@ -239,7 +239,12 @@ async fn collect_snapshot(
     let probe_context = ProbeContext {
         timeout: Duration::from_secs(4),
         cancellation,
-        user_agent: "Zodyark/0.1 connection-health-probe".into(),
+        user_agent: concat!(
+            "Zodyark/",
+            env!("CARGO_PKG_VERSION"),
+            " connection-health-probe"
+        )
+        .into(),
     };
     let local_address = active_local_address(Duration::from_secs(2)).await;
     if local_address.is_none() {
@@ -727,7 +732,12 @@ async fn manual_connection_test(runtime: &RuntimeData) -> Result<ConnectionTestR
     let context = ProbeContext {
         timeout: Duration::from_secs(8),
         cancellation,
-        user_agent: "Zodyark/0.1 manual-connection-test".into(),
+        user_agent: concat!(
+            "Zodyark/",
+            env!("CARGO_PKG_VERSION"),
+            " manual-connection-test"
+        )
+        .into(),
     };
     let dns = DnsProbe {
         hostname: "one.one.one.one".into(),

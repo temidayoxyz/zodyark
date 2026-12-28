@@ -184,7 +184,7 @@ const developmentBootstrap: BootstrapState = {
   ),
   ai_configured: false,
   router_configured: false,
-  app_version: "1.0.0-dev",
+  app_version: "2.0.0-dev",
 };
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
