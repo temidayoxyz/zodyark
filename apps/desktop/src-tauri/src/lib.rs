@@ -555,6 +555,7 @@ async fn monitoring_loop(
     let mut forecast_alerted_for: Option<DateTime<Utc>> = None;
     loop {
         if cancellation.is_cancelled() {
+    let mut last_forecast: Option<std::time::Instant> = None;
             break;
         }
         // Usage accounting and retention keep running while monitoring is paused.
@@ -576,15 +577,25 @@ async fn monitoring_loop(
         if let Err(error) = runtime.storage.insert_diagnosis(&current_diagnosis).await {
             tracing::warn!(error = %error, "diagnosis persistence failed");
         }
-        let history = runtime
-            .storage
-            .query_history(Utc::now() - ChronoDuration::days(30), Utc::now(), 10_000)
-            .await
-            .unwrap_or_default();
-        let current_forecast = generate_forecast(&history, Some(&current), Utc::now(), 12);
-        if let Err(error) = runtime.storage.insert_forecast(&current_forecast).await {
-            tracing::warn!(error = %error, "forecast persistence failed");
-        }
+        let current_forecast =
+            if last_forecast.is_none_or(|time| time.elapsed() >= Duration::from_secs(300)) {
+                let history = runtime
+                    .storage
+                    .query_history(Utc::now() - ChronoDuration::days(30), Utc::now(), 10_000)
+                    .await
+                    .unwrap_or_else(|error| {
+                        tracing::warn!(%error, "forecast history unavailable");
+                        Vec::new()
+                    });
+                let current_forecast = generate_forecast(&history, Some(&current), Utc::now(), 12);
+                if let Err(error) = runtime.storage.insert_forecast(&current_forecast).await {
+                    tracing::warn!(error = %error, "forecast persistence failed");
+                }
+                last_forecast = Some(std::time::Instant::now());
+                current_forecast
+            } else {
+                runtime.forecast.read().await.clone()
+            };
         *runtime.snapshot.write().await = current.clone();
         *runtime.diagnosis.write().await = current_diagnosis.clone();
         *runtime.activities.write().await = current_activities.clone();
