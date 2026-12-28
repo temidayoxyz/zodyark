@@ -7,7 +7,7 @@ import {
   CloudSun,
   FileText,
   Gauge,
-  HeartPulse,
+  LayoutDashboard,
   Router,
   Settings,
   Stethoscope,
@@ -43,7 +43,7 @@ const AssistantPage = lazy(() =>
 );
 
 const navigation: { id: PageId; label: string; icon: LucideIcon }[] = [
-  { id: "overview", label: "Overview", icon: HeartPulse },
+  { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "weather", label: "Internet Weather", icon: CloudSun },
   { id: "timeline", label: "Timeline", icon: ChartNoAxesCombined },
   { id: "usage", label: "Data usage", icon: Gauge },
@@ -130,7 +130,7 @@ function FullApp({ state, refresh }: { state: BootstrapState; refresh: () => voi
         <Brand />
         <Dialog.Root open={open} onOpenChange={setOpen}>
           <Dialog.Trigger className="jump">
-            <Search size={14} /> Jump to <kbd>⌘ / Ctrl K</kbd>
+            <Search size={14} /> Search <kbd>Ctrl K</kbd>
           </Dialog.Trigger>
           <Dialog.Portal>
             <Dialog.Overlay className="shade" />
@@ -167,9 +167,6 @@ function FullApp({ state, refresh }: { state: BootstrapState; refresh: () => voi
             >
               <Icon aria-hidden="true" size={16} />
               <span>{label}</span>
-              {id === "router" && !state.router_configured && (
-                <small className="nav-note">Optional</small>
-              )}
               {id === "assistant" && !state.ai_configured && (
                 <small className="nav-note">Off</small>
               )}
