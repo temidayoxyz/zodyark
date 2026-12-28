@@ -1,5 +1,6 @@
 //! Optional AI explanation layer. It cannot change measurements, diagnoses, or forecasts.
 
+mod stream;
 use chrono::{DateTime, Utc};
 use reqwest::{
     Client,
@@ -77,6 +78,16 @@ impl AiProfile {
         {
             return Err(AiError::InvalidConfiguration(
                 "use the dedicated API key field".into(),
+            ));
+        }
+        if self.streaming
+            && matches!(
+                self.api_style,
+                ApiStyle::GeminiGenerateContent | ApiStyle::CustomHttp
+            )
+        {
+            return Err(AiError::InvalidConfiguration(
+                "Select a streaming protocol or turn off streaming.".into(),
             ));
         }
         if self.model.trim().is_empty() {
@@ -286,6 +297,7 @@ impl AiClient {
         api_key: Option<&str>,
         custom_secrets: &BTreeMap<String, String>,
         cancellation: CancellationToken,
+        publish: impl FnMut(&str),
     ) -> Result<AiResponse, AiError> {
         let endpoint = profile.validate()?;
         let mut headers = HeaderMap::new();
@@ -377,11 +389,18 @@ impl AiClient {
                 response.status().as_u16()
             )));
         }
-        let body = tokio::select! {
-            ()=cancellation.cancelled()=>return Err(AiError::Cancelled),
-            result=read_json(response,2_097_152)=>result?,
+        let text = if profile.streaming {
+            tokio::select! {
+                ()=cancellation.cancelled()=>return Err(AiError::Cancelled),
+                result=stream::read(response,profile.api_style,publish)=>result?,
+            }
+        } else {
+            let body = tokio::select! {
+                ()=cancellation.cancelled()=>return Err(AiError::Cancelled),
+                result=read_json(response,2_097_152)=>result?,
+            };
+            extract_text(profile, &body)?
         };
-        let text = extract_text(profile, &body)?;
         Ok(AiResponse {
             created_at: Utc::now(),
             text,
@@ -544,7 +563,16 @@ mod tests {
             uncertainty: String::new(),
         };
         let secrets = BTreeMap::new();
-        let send = || client.send(&p, &context, None, &secrets, CancellationToken::new());
+        let send = || {
+            client.send(
+                &p,
+                &context,
+                None,
+                &secrets,
+                CancellationToken::new(),
+                |_| {},
+            )
+        };
         assert!(matches!(send().await, Err(AiError::Authentication)));
         assert!(matches!(send().await, Err(AiError::RateLimit)));
         assert!(matches!(send().await, Err(AiError::MalformedResponse(_))));

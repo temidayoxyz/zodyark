@@ -47,7 +47,9 @@ it("sends the reviewed evidence after a live update and invalidates on edit", as
   await screen.findByText("Payload preview");
   page.rerender(view({ ...state, snapshot: { ...state.snapshot, latency_ms: 9876 } }));
   fireEvent.click(screen.getByText("Send to provider"));
-  await waitFor(() => expect(ask).toHaveBeenCalledWith("1", preview.mock.calls[0]?.[1]));
+  await waitFor(() =>
+    expect(ask).toHaveBeenCalledWith("1", preview.mock.calls[0]?.[1], expect.any(Function)),
+  );
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "Different question" } });
   expect(screen.getByText("Send to provider")).toBeDisabled();
   expect(screen.queryByText("Payload preview")).toBeNull();

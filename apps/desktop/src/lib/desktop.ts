@@ -1,5 +1,5 @@
 import type { Model } from "../features/assistant/providers";
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
   AiProfile,
@@ -270,8 +270,11 @@ export const desktop = {
   deleteAiProfile: (id: string) => call<void>("delete_ai_profile", { id }),
   previewAi: (profile: AiProfile, context: AiContext) =>
     call<AiPayloadPreview>("preview_ai_payload", { profile, context }),
-  askAi: (profileId: string, context: AiContext) =>
-    call<AiResponse>("ask_ai", { profileId, context }),
+  askAi: (profileId: string, context: AiContext, onDelta?: (delta: string) => void) => {
+    const output = new Channel<string>();
+    output.onmessage = onDelta ?? (() => undefined);
+    return call<AiResponse>("ask_ai", { profileId, context, output });
+  },
   clearHistory: () => call<void>("clear_history"),
   exportReport: (request: Record<string, unknown>) => call<string>("export_report", { request }),
   onSnapshot: (handler: (snapshot: NetworkSnapshot) => void) =>

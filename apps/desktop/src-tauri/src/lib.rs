@@ -1308,6 +1308,7 @@ fn preview_ai_payload(
 
 #[tauri::command]
 async fn ask_ai(
+    output: tauri::ipc::Channel<String>,
     profile_id: Uuid,
     context: AiContext,
     state: State<'_, AppState>,
@@ -1392,6 +1393,9 @@ async fn ask_ai(
             key.as_deref(),
             &BTreeMap::default(),
             token,
+            |delta| {
+                let _ = output.send(delta.to_owned());
+            },
         )
         .await
         .map_err(|error| {
@@ -1656,7 +1660,11 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_denylist(&["compact"])
+                .build(),
+        )
         .setup(|app| {
             let data_directory = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_directory)?;
