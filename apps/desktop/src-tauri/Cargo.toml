@@ -6,6 +6,7 @@ description = "Know what your internet is doing."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [lib]
 name = "zodyark_desktop_lib"
