@@ -421,7 +421,14 @@ pub fn extract_text(profile: &AiProfile, body: &Value) -> Result<String, AiError
             .get("output_text")
             .and_then(Value::as_str)
             .map(str::to_owned)
-            .or_else(|| pointer_text(body, "/output/0/content/0/text")),
+            .or_else(|| {
+                body["output"].as_array()?.iter().find_map(|item| {
+                    item["content"]
+                        .as_array()?
+                        .iter()
+                        .find_map(|part| pointer_text(part, "/text"))
+                })
+            }),
         ApiStyle::OpenAiChatCompletions | ApiStyle::LmStudio => {
             pointer_text(body, "/choices/0/message/content")
         }
@@ -498,6 +505,52 @@ mod tests {
         assert!(p.validate().is_ok());
         p.api_key_reference = Some("foreign".into());
         assert!(p.validate().is_err());
+    }
+
+    #[tokio::test]
+    async fn loopback_contracts() -> Result<(), Box<dyn std::error::Error>> {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let base = format!("http://{}", listener.local_addr()?);
+        let server = std::thread::spawn(move || -> std::io::Result<()> {
+            for (status, body) in [
+                (200, r#"{"models":[{"name":"fixture"}]}"#),
+                (401, "{}"),
+                (429, "{}"),
+                (200, "not-json"),
+                (200, r#"{"response":"ok"}"#),
+            ] {
+                let (mut socket, _) = listener.accept()?;
+                let mut request = [0; 8192];
+                let count = socket.read(&mut request)?;
+                assert!(count > 0);
+                write!(
+                    socket,
+                    "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )?;
+            }
+            Ok(())
+        });
+        let client = AiClient::new()?;
+        let models = client.discover(&format!("{base}/api/tags")).await?;
+        assert_eq!(models["local"][0]["id"], "fixture");
+        let mut p = profile(ApiStyle::Ollama);
+        p.endpoint_url = format!("{base}/api/generate");
+        let context = AiContext {
+            question: "test".into(),
+            deterministic_summary: String::new(),
+            evidence: vec![],
+            uncertainty: String::new(),
+        };
+        let secrets = BTreeMap::new();
+        let send = || client.send(&p, &context, None, &secrets, CancellationToken::new());
+        assert!(matches!(send().await, Err(AiError::Authentication)));
+        assert!(matches!(send().await, Err(AiError::RateLimit)));
+        assert!(matches!(send().await, Err(AiError::MalformedResponse(_))));
+        assert_eq!(send().await?.text, "ok");
+        server.join().map_err(|_| "test server failed")??;
+        Ok(())
     }
 
     #[test]
