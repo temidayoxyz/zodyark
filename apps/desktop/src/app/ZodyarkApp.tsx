@@ -1,6 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Search } from "lucide-react";
-import { MonitoringPill } from "../components/ConditionPill";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bot,
@@ -177,10 +176,6 @@ function FullApp({ state, refresh }: { state: BootstrapState; refresh: () => voi
             </button>
           ))}
         </nav>
-        <footer className="sidebar-footer">
-          <MonitoringPill status={state.monitoring_status} />
-          <p>Local history · {state.settings.retention_days} days</p>
-        </footer>
       </aside>
       <main className="main-region">
         <Suspense fallback={<div className="page section-loading">Opening local view…</div>}>

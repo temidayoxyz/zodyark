@@ -216,19 +216,6 @@ p {
   color: var(--text-muted);
   font-size: 10px;
 }
-.sidebar-footer {
-  margin-top: auto;
-  border-top: 1px solid var(--border);
-  padding: 14px 8px 0;
-  font-size: 11px;
-  color: var(--text-muted);
-}
-.sidebar-footer strong {
-  display: block;
-  color: var(--text-secondary);
-  font-weight: 590;
-  margin-bottom: 3px;
-}
 .main-region {
   min-width: 0;
   height: 100vh;
@@ -2601,8 +2588,7 @@ td {
   .nav-button span:not(.nav-note) {
     display: none;
   }
-  .nav-note,
-  .sidebar-footer {
+  .nav-note {
     display: none;
   }
   .main-region {
@@ -2741,8 +2727,13 @@ td {
 .sidebar .nav-button.active {
   color: var(--accent);
 }
-.sidebar-footer p {
-  margin-top: 8px;
+@media (min-width: 761px) {
+  .sidebar .nav {
+    flex: 1;
+  }
+  .sidebar .nav-button:last-child {
+    margin-top: auto;
+  }
 }
 .jump {
   display: flex;
