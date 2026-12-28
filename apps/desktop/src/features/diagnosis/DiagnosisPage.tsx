@@ -1,13 +1,6 @@
 import { DotMeter } from "../../components/DotMeter";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  ChevronRight,
-  CircleHelp,
-  Lightbulb,
-  Microscope,
-} from "lucide-react";
-import { confidenceLabel, metric, relativeTime, titleCase } from "../../lib/format";
+import { ChevronRight } from "lucide-react";
+import { metric, relativeTime, titleCase } from "../../lib/format";
 import type { ActivitySuitability, Diagnosis } from "../../types-generated/contracts";
 
 export function DiagnosisPage({
@@ -20,27 +13,17 @@ export function DiagnosisPage({
   const impacted = activities.filter(
     (activity) => activity.condition === "poor" || activity.condition === "limited",
   );
-  const healthy = diagnosis.diagnosis_type === "healthy";
   return (
     <div className="page diagnosis-page">
       <header className="page-header">
         <div>
           <h1 className="page-title">Diagnosis</h1>
-          <p className="page-subtitle">
-            Observations, interpretation, and safe actions are kept separate.
-          </p>
         </div>
       </header>
       <section className="diagnosis-hero surface">
-        <div className={`diagnosis-icon severity-${diagnosis.severity}`}>
-          {healthy ? <CheckCircle2 size={26} /> : <AlertTriangle size={26} />}
-        </div>
         <div className="finding-text">
-          <span>
-            {confidenceLabel(diagnosis.confidence)} · Updated {relativeTime(diagnosis.created_at)}
-          </span>
+          <span>Updated {relativeTime(diagnosis.created_at)}</span>
           <h2>{diagnosis.title}</h2>
-          <p>{diagnosis.explanation}</p>
         </div>
         <DotMeter score={diagnosis.confidence * 100} label="Confidence" unit="%" />
         <div className="impact-count">
@@ -56,9 +39,7 @@ export function DiagnosisPage({
           <div className="surface-heading">
             <div>
               <h2>Observation</h2>
-              <p>What the probes measured</p>
             </div>
-            <Microscope size={17} />
           </div>
           {diagnosis.evidence.length > 0 ? (
             <div className="evidence-list">
@@ -100,12 +81,9 @@ export function DiagnosisPage({
           <div className="surface-heading">
             <div>
               <h2>Interpretation</h2>
-              <p>What the evidence suggests</p>
             </div>
-            <CircleHelp size={17} />
           </div>
           <div className="interpretation-copy">
-            <strong>Primary finding</strong>
             <p>{diagnosis.explanation}</p>
             {diagnosis.contributing_factors.length > 0 && (
               <>
@@ -121,7 +99,7 @@ export function DiagnosisPage({
               </>
             )}
             <aside>
-              <strong>What Zodyark cannot determine</strong>
+              <strong>Limits</strong>
               {diagnosis.limitation}
             </aside>
           </div>
@@ -130,9 +108,7 @@ export function DiagnosisPage({
           <div className="surface-heading">
             <div>
               <h2>Recommended actions</h2>
-              <p>Low-risk steps supported by the evidence</p>
             </div>
-            <Lightbulb size={17} />
           </div>
           {diagnosis.recommendations.length > 0 ? (
             <div className="recommendation-list">
@@ -148,17 +124,13 @@ export function DiagnosisPage({
               ))}
             </div>
           ) : (
-            <p className="section-copy">
-              No corrective action is needed for the current measurements. Keep monitoring to catch
-              changes.
-            </p>
+            <p className="section-copy">No action needed.</p>
           )}
         </section>
         <section className="surface impact-section">
           <div className="surface-heading">
             <div>
               <h2>Practical impact</h2>
-              <p>Activities most affected now</p>
             </div>
           </div>
           {impacted.length ? (

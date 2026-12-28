@@ -180,7 +180,6 @@ export function OverviewPage({ state, recentSnapshots, onNavigate, onRefresh }: 
           <div className="surface-heading">
             <div>
               <h2>Diagnosis</h2>
-              <p>Deterministic diagnosis</p>
             </div>
             <button className="section-link" onClick={() => onNavigate("diagnosis")}>
               View evidence <ChevronRight size={13} />
@@ -218,9 +217,7 @@ export function OverviewPage({ state, recentSnapshots, onNavigate, onRefresh }: 
           {forecast.readiness === "learning" ? (
             <div className="learning-block">
               <div>
-                <strong>Learning patterns</strong>
                 <p>{forecast.disclosure}</p>
-                <small>{forecast.relevant_days} relevant days recorded</small>
               </div>
             </div>
           ) : future ? (
@@ -242,7 +239,6 @@ export function OverviewPage({ state, recentSnapshots, onNavigate, onRefresh }: 
           <div className="surface-heading">
             <div>
               <h2>Recent observations</h2>
-              <p>State changes and evidence</p>
             </div>
             <button className="section-link" onClick={() => onNavigate("timeline")}>
               Full timeline <ChevronRight size={13} />

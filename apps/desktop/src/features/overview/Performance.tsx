@@ -39,7 +39,8 @@ export function Performance({
   }
   const values = bins.map((b) => (b.count ? b.sum / b.count : null));
   const peak = Math.max(...values.map((v) => v ?? 0));
-  const scale = selected === 4 ? 100 : Math.ceil(peak / 4 || 1) * 4;
+  const scale =
+    selected === 4 ? 100 : selected === 2 && peak <= 1 ? 1 : Math.ceil(peak / 4 || 1) * 4;
   const unit = selected === 4 ? "" : selected === 2 ? "%" : " ms";
   const score = snapshot.health_score;
   return (
@@ -101,7 +102,7 @@ export function Performance({
               ))}
             </select>
           </div>
-          <p>{label} · 40s averages over 30 minutes</p>
+          <p>30 minutes · 40s averages</p>
           <div
             className="bars"
             role="img"

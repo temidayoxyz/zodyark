@@ -68,7 +68,6 @@ export function SettingsPage({
       <header className="page-header">
         <div>
           <h1 className="page-title">Settings</h1>
-          <p className="page-subtitle">Privacy-preserving defaults with explicit controls.</p>
         </div>
         <button
           className="button primary"

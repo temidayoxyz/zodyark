@@ -86,15 +86,6 @@
   font-family: inherit;
 }
 @media (min-width: 761px) {
-  .sidebar .nav:before {
-    content: "Workspace";
-    display: block;
-    margin: 10px 12px 6px;
-    font-size: 10px;
-    letter-spacing: 0.09em;
-    text-transform: uppercase;
-    color: var(--text-muted);
-  }
   .sidebar .nav-button:nth-child(5) {
     margin-top: 19px;
   }
@@ -682,25 +673,8 @@
   max-width: 480px;
   letter-spacing: -0.055em;
 }
-.onboarding-symbol {
-  background: var(--wash);
-  color: var(--good);
-  border: none;
-}
-.onboarding-panel .eyebrow {
-  color: var(--good);
-}
-.truth-line {
-  font-size: 12px;
-  justify-content: flex-start;
-  gap: 30px;
-}
-.truth-line span:before {
-  content: "✓";
-  color: var(--good);
-  margin-right: 7px;
-}
 .onboarding-actions .finish-button {
+  width: auto;
   margin: 0;
 }
 @media (max-height: 710px) {
@@ -715,9 +689,6 @@
   }
   .onboarding-content {
     padding: 15px 30px;
-  }
-  .onboarding-symbol {
-    margin-bottom: 10px;
   }
   .onboarding-actions {
     padding-block: 12px;
@@ -773,17 +744,9 @@
   text-transform: none;
   color: white;
 }
-.diagnosis-hero .diagnosis-icon {
-  position: absolute;
-  width: 30px;
-  height: 30px;
-  background: transparent;
-  color: white;
-  align-self: start;
-}
 .diagnosis-hero .finding-text > span {
   display: block;
-  margin: 5px 0 12px 36px;
+  margin: 5px 0 12px;
 }
 .diagnosis-hero h2 {
   font-weight: 540;

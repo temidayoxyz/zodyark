@@ -1,16 +1,6 @@
 import { Signal } from "../../components/Signal";
 import * as Switch from "@radix-ui/react-switch";
-import {
-  ArrowLeft,
-  ArrowRight,
-  Bot,
-  Check,
-  Gauge,
-  HardDrive,
-  LockKeyhole,
-  Router,
-  Sparkles,
-} from "lucide-react";
+import { ArrowLeft, ArrowRight, Bot, Check, Router } from "lucide-react";
 import { useState } from "react";
 import type { AppSettings, MonitoringProfile } from "../../types-generated/contracts";
 import { Brand } from "../../components/Brand";
@@ -86,7 +76,6 @@ export function Onboarding({ initialSettings, saving, onComplete }: OnboardingPr
         <div className="onboarding-top">
           <Signal />
           <Brand />
-          <span>Local setup</span>
         </div>
         <div className="step-track" aria-label={`Step ${step + 1} of ${steps.length}`}>
           {steps.map((label, index) => (
@@ -104,27 +93,15 @@ export function Onboarding({ initialSettings, saving, onComplete }: OnboardingPr
         <div className="onboarding-content">
           {step === 0 && (
             <div className="onboarding-panel welcome-panel">
-              <div className="onboarding-symbol">
-                <Sparkles size={26} />
-              </div>
-              <p className="eyebrow">Meet Zodyark</p>
               <h1 id="onboarding-title">Know what your internet is doing.</h1>
               <p>
-                Zodyark runs locally, watches connection quality in the background, and turns
-                network evidence into practical answers.
+                Track connection quality and diagnose slowdowns on this computer. No account
+                required.
               </p>
-              <div className="truth-line">
-                <span>No account required</span>
-                <span>Optional router and AI connections</span>
-              </div>
             </div>
           )}
           {step === 1 && (
             <div className="onboarding-panel">
-              <div className="onboarding-symbol">
-                <LockKeyhole size={25} />
-              </div>
-              <p className="eyebrow">Privacy by default</p>
               <h1 id="onboarding-title">Your connection history stays here.</h1>
               <p>
                 There is no Zodyark account or cloud. Measurements stay on this computer unless you
@@ -152,11 +129,7 @@ export function Onboarding({ initialSettings, saving, onComplete }: OnboardingPr
           )}
           {step === 2 && (
             <div className="onboarding-panel wide">
-              <div className="onboarding-symbol">
-                <Gauge size={25} />
-              </div>
-              <p className="eyebrow">Monitoring profile</p>
-              <h1 id="onboarding-title">Choose how closely Zodyark watches.</h1>
+              <h1 id="onboarding-title">Choose a monitoring profile</h1>
               <p>
                 You can change this any time. Automatic bulk speed tests are off in every profile.
               </p>
@@ -192,11 +165,7 @@ export function Onboarding({ initialSettings, saving, onComplete }: OnboardingPr
           )}
           {step === 3 && (
             <div className="onboarding-panel">
-              <div className="onboarding-symbol">
-                <HardDrive size={25} />
-              </div>
-              <p className="eyebrow">Background behavior</p>
-              <h1 id="onboarding-title">Let Zodyark notice the pattern.</h1>
+              <h1 id="onboarding-title">Background settings</h1>
               <p>
                 Longer history makes recurring slowdowns easier to recognize. You stay in control of
                 startup and notifications.
@@ -239,28 +208,19 @@ export function Onboarding({ initialSettings, saving, onComplete }: OnboardingPr
           )}
           {step === 4 && (
             <div className="onboarding-panel wide">
-              <div className="onboarding-symbol">
-                <Sparkles size={25} />
-              </div>
-              <p className="eyebrow">Optional enhancements</p>
-              <h1 id="onboarding-title">The core app is ready.</h1>
-              <p>
-                Router access and AI are optional. Zodyark remains useful without either, and you
-                can configure them later.
-              </p>
+              <h1 id="onboarding-title">Optional connections</h1>
+              <p>You can set these up later.</p>
               <div className="enhancement-grid">
                 <button onClick={() => finish("router")} disabled={saving}>
                   <Router size={22} />
                   <strong>Add a router</strong>
-                  <span>
-                    See capability-gated local router details when a verified adapter is available.
-                  </span>
+                  <span>View details from a supported router.</span>
                   <ArrowRight size={16} />
                 </button>
                 <button onClick={() => finish("assistant")} disabled={saving}>
                   <Bot size={22} />
                   <strong>Configure an AI model</strong>
-                  <span>Use your own local or external provider for optional explanations.</span>
+                  <span>Choose a local or hosted model.</span>
                   <ArrowRight size={16} />
                 </button>
               </div>

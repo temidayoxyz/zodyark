@@ -29,9 +29,7 @@ export function WeatherPage({ forecast }: { forecast: Forecast }) {
       <header className="page-header">
         <div>
           <h1 className="page-title">Internet Weather</h1>
-          <p className="page-subtitle">
-            Estimates from this computer’s history. Network changes can affect accuracy.
-          </p>
+          <p className="page-subtitle">Based on local history.</p>
         </div>
       </header>
       <section className="weather-hero surface">

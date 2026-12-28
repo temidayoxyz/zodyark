@@ -98,7 +98,7 @@ const developmentBootstrap: BootstrapState = {
     session_id: null,
     online: true,
     interface_kind: "wifi",
-    interface_label: "Development preview · Sample data",
+    interface_label: "Sample data",
     ipv4_available: true,
     ipv6_available: false,
     latency_ms: 34,
@@ -239,7 +239,7 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
       loaded_latency_ms: null,
       duration_ms: 850,
       bytes_transferred: 320,
-      provider: "Development preview · Sample data",
+      provider: "Sample data",
       route: "IPv4",
       note: "Throughput remains unmeasured until a provider is configured.",
     } as T;

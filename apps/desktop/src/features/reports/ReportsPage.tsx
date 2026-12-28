@@ -57,9 +57,6 @@ export function ReportsPage() {
       <header className="page-header">
         <div>
           <h1 className="page-title">Reports</h1>
-          <p className="page-subtitle">
-            Export factual local evidence without an account, cloud service, or AI.
-          </p>
         </div>
       </header>
       {exportMutation.isError && <InlineError error={exportMutation.error} />}

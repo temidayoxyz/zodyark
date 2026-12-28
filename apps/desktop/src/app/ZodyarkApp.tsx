@@ -202,9 +202,6 @@ function FullApp({ state, refresh }: { state: BootstrapState; refresh: () => voi
             >
               <Icon aria-hidden="true" size={16} />
               <span>{label}</span>
-              {id === "assistant" && !state.ai_configured && (
-                <small className="nav-note">Off</small>
-              )}
             </button>
           ))}
         </nav>

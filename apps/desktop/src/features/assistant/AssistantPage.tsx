@@ -193,9 +193,6 @@ export function AssistantPage({ state }: { state: BootstrapState }) {
         <header className="page-header">
           <div>
             <h1 className="page-title">Assistant</h1>
-            <p className="page-subtitle">
-              Optional explanation using a provider you choose and pay for.
-            </p>
           </div>
         </header>
         <section className="surface assistant-empty">
@@ -235,9 +232,6 @@ export function AssistantPage({ state }: { state: BootstrapState }) {
       <header className="page-header">
         <div>
           <h1 className="page-title">Assistant</h1>
-          <p className="page-subtitle">
-            Optional provider explanation. Deterministic evidence remains authoritative.
-          </p>
         </div>
         {!configuring && (
           <button className="button" onClick={() => setConfiguring(true)}>

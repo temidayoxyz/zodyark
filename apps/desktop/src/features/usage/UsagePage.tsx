@@ -189,9 +189,7 @@ export function UsagePage() {
       <header className="page-header">
         <div>
           <h1 className="page-title">Data usage</h1>
-          <p className="page-subtitle">
-            Bytes transferred while Zodyark runs. Gaps stay unmeasured instead of showing zero.
-          </p>
+          <p className="page-subtitle">Gaps stay unmeasured instead of showing zero.</p>
         </div>
         <div className="segmented">
           {PERIODS.map(({ id, label }) => (

@@ -82,9 +82,7 @@ export function TimelinePage() {
       <header className="page-header">
         <div>
           <h1 className="page-title">Timeline</h1>
-          <p className="page-subtitle">
-            Measured history from this computer, downsampled for the current view.
-          </p>
+          <p className="page-subtitle">Sampled history from this computer.</p>
         </div>
         <div className="segmented">
           {[1, 6, 24, 168, 720].map((value) => (

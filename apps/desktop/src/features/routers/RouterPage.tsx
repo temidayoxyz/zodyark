@@ -14,9 +14,7 @@ export function RouterPage() {
       <header className="page-header">
         <div>
           <h1 className="page-title">Router</h1>
-          <p className="page-subtitle">
-            Optional local enhancement. Universal monitoring does not need router access.
-          </p>
+          <p className="page-subtitle">Router access is optional.</p>
         </div>
       </header>
       {routers.isError && (
