@@ -1,11 +1,19 @@
 import { useEffect, useState } from "react";
-import { Activity, ChevronRight, FlaskConical, Moon, Pause, Play, RefreshCw } from "lucide-react";
+import {
+  Globe,
+  Video,
+  Gamepad2,
+  Tv,
+  Download,
+  ChevronRight,
+  FlaskConical,
+  Pause,
+  Play,
+  RefreshCw,
+} from "lucide-react";
 import { useMutation } from "@tanstack/react-query";
-import { ConditionPill } from "../../components/ConditionPill";
+import { Performance } from "./Performance";
 import { InlineError } from "../../components/InlineError";
-import { MetricCard } from "../../components/MetricCard";
-import { ObservationRibbon } from "../../components/ObservationRibbon";
-import { Sparkline } from "../../components/Sparkline";
 import { desktop } from "../../lib/desktop";
 import { clockTime, confidenceLabel, metric, relativeTime, titleCase } from "../../lib/format";
 import type { BootstrapState, NetworkSnapshot } from "../../types-generated/contracts";
@@ -31,6 +39,11 @@ const activityNames: Record<string, string> = {
 
 export function OverviewPage({ state, recentSnapshots, onNavigate, onRefresh }: OverviewProps) {
   const { snapshot, diagnosis, forecast, activities, monitoring_status: monitoring } = state;
+  const [hour, setHour] = useState(() => new Date().getHours());
+  useEffect(() => {
+    const timer = setInterval(() => setHour(new Date().getHours()), 60000);
+    return () => clearInterval(timer);
+  }, []);
   const [rates, setRates] = useState<[string, number, number, number]>();
   useEffect(() => {
     if (!state.settings.usage_tracking_enabled) return;
@@ -47,33 +60,26 @@ export function OverviewPage({ state, recentSnapshots, onNavigate, onRefresh }: 
   const future =
     forecast.windows.find((window) => window.poor_connection_probability >= 0.45) ??
     forecast.windows[0];
-  const scores = recentSnapshots.flatMap((p) => (p.health_score === null ? [] : [p.health_score]));
-  const stable = scores.length < 3 ? null : Math.max(...scores) - Math.min(...scores) <= 10;
-  const explanation =
-    snapshot.health_score === null
-      ? "Gathering enough evidence to score this connection."
-      : diagnosis.explanation;
-
   return (
     <div className="page overview-page">
       <header className="page-header">
+        <div className="folds" aria-hidden="true">
+          {Array.from({ length: 17 }, (_, i) => (
+            <i key={i} style={{ left: i * 5 + "%", top: i * 4 + "%" }} />
+          ))}
+        </div>
         <div>
           <div className="network-line">
-            <h1 className="page-title">{snapshot.interface_label ?? "Current network"}</h1>
+            <h1 className="page-title">
+              Good {hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}
+            </h1>
           </div>
           <p className="page-subtitle">
-            Updated {relativeTime(snapshot.observed_at)} ·{" "}
-            {snapshot.sample_quality.independent_targets} independent targets
+            {snapshot.interface_label ?? "Current network"} · Updated{" "}
+            {relativeTime(snapshot.observed_at)}
           </p>
         </div>
         <div className="header-actions">
-          <button
-            className="icon-button"
-            aria-label="Theme settings"
-            onClick={() => onNavigate("settings")}
-          >
-            <Moon size={16} />
-          </button>
           <button className="button" onClick={() => toggle.mutate()} disabled={toggle.isPending}>
             {monitoring === "paused" ? <Play size={15} /> : <Pause size={15} />}
             {monitoring === "paused" ? "Resume" : "Pause"}
@@ -84,10 +90,11 @@ export function OverviewPage({ state, recentSnapshots, onNavigate, onRefresh }: 
             disabled={test.isPending}
           >
             <RefreshCw className={test.isPending ? "spin" : ""} size={15} />
-            {test.isPending ? "Testing…" : "Run connection test"}
+            {test.isPending ? "Testing…" : "Run test"}
           </button>
         </div>
       </header>
+      {toggle.isError && <InlineError error={toggle.error} retry={() => toggle.mutate()} />}
       {test.isError && <InlineError error={test.error} retry={() => test.mutate()} />}
       {test.data && (
         <div className="test-result" role="status">
@@ -103,125 +110,42 @@ export function OverviewPage({ state, recentSnapshots, onNavigate, onRefresh }: 
         </div>
       )}
 
-      <section className="primary-status surface">
-        <div className="score-cluster">
-          <div className="score-label">
-            <ConditionPill condition={snapshot.condition} />
-            <span>{titleCase(snapshot.confidence)} confidence</span>
-          </div>
-          <div className={`score-number state-${snapshot.condition}`}>
-            {snapshot.health_score === null ? "—" : Math.round(snapshot.health_score)}
-            <span>/100</span>
-          </div>
-          <p>{explanation}</p>
-        </div>
-        <div className="ribbon-cluster">
-          <ObservationRibbon
-            condition={snapshot.condition}
-            stable={stable}
-            forecastRisk={
-              forecast.readiness === "learning"
-                ? null
-                : (forecast.windows[0]?.poor_connection_probability ?? null)
-            }
-          />
-          <div className="mini-history">
-            <span>Last 30 minutes</span>
-            <Sparkline
-              label="Health score over the last 30 minutes"
-              values={recentSnapshots
-                .map((item) => item.health_score)
-                .filter((value): value is number => value !== null)}
-            />
-          </div>
-        </div>
-      </section>
-
-      <section className="metrics-row surface" aria-label="Current measurements">
-        <MetricCard
-          label="Latency"
-          samples={recentSnapshots.flatMap((p) => (p.latency_ms === null ? [] : [p.latency_ms]))}
-          value={metric(snapshot.latency_ms, " ms")}
-          description="Time for a small request to make a round trip. Lower is better for calls and games."
-          freshness={relativeTime(snapshot.observed_at)}
-        />
-        <MetricCard
-          label="Jitter"
-          samples={recentSnapshots.flatMap((p) => (p.jitter_ms === null ? [] : [p.jitter_ms]))}
-          value={metric(snapshot.jitter_ms, " ms")}
-          description="How much response time changes between checks. High variation can make live audio unstable."
-          freshness={relativeTime(snapshot.observed_at)}
-        />
-        <MetricCard
-          label="Probe loss"
-          samples={recentSnapshots.flatMap((p) =>
-            p.packet_loss_percent === null ? [] : [p.packet_loss_percent],
-          )}
-          value={metric(snapshot.packet_loss_percent, "%", 1)}
-          description="The share of independent checks that did not complete. Missing requests can interrupt live traffic."
-          freshness={relativeTime(snapshot.observed_at)}
-        />
-        <MetricCard
-          label="DNS"
-          samples={recentSnapshots.flatMap((p) =>
-            p.dns_latency_ms === null ? [] : [p.dns_latency_ms],
-          )}
-          value={metric(snapshot.dns_latency_ms, " ms")}
-          description="Time to translate a configured test name into an internet address. Zodyark does not collect browsing queries."
-          freshness={relativeTime(snapshot.observed_at)}
-        />
-        {state.settings.usage_tracking_enabled && snapshot.download_mbps === null ? (
-          <MetricCard
-            label="Adapter traffic"
-            value={
-              rates ? (
-                <div className="traffic-rate">
-                  ↓ {rates[1].toFixed(2)}
-                  <br />↑ {rates[2].toFixed(2)} Mbps
-                </div>
-              ) : (
-                "Sampling…"
-              )
-            }
-            description="Average receive and transmit rates across adapters. Virtual interfaces may overlap. This measures usage, not line capacity."
-            freshness={
-              rates ? clockTime(rates[0]) + " · " + rates[3] + "s avg" : "after two samples"
-            }
-          />
-        ) : (
-          <MetricCard
-            label="Throughput"
-            value={
-              snapshot.download_mbps === null
-                ? "Not measured"
-                : metric(snapshot.download_mbps, " Mbps", 1)
-            }
-            description="Capacity is only shown after a connection test with a configured throughput provider."
-            freshness={
-              snapshot.download_mbps === null ? "on request" : relativeTime(snapshot.observed_at)
-            }
-          />
-        )}
-      </section>
-
+      <Performance
+        snapshot={snapshot}
+        history={recentSnapshots}
+        diagnose={() => onNavigate("diagnosis")}
+      />
       <div className="overview-grid">
         <section className="surface activity-surface">
           <div className="surface-heading">
             <div>
-              <h2>Ready for what you need?</h2>
-              <p>Based on current measured quality</p>
+              <h2>Activity readiness</h2>
             </div>
-            <Activity size={17} />
+            <button className="section-link" onClick={() => onNavigate("diagnosis")}>
+              Details <ChevronRight size={14} />
+            </button>
           </div>
           <div className="activity-list">
             {activities.slice(0, 5).map((item) => (
               <div className="activity-row" key={item.activity}>
-                <span>{activityNames[item.activity] ?? titleCase(item.activity)}</span>
+                <span>
+                  {(() => {
+                    const Icon =
+                      (
+                        {
+                          web_browsing: Globe,
+                          video_meeting: Video,
+                          gaming: Gamepad2,
+                          hd_streaming: Tv,
+                          large_download: Download,
+                        } as Record<string, typeof Globe>
+                      )[item.activity] ?? Globe;
+                    return <Icon size={15} />;
+                  })()}
+                  {activityNames[item.activity] ?? titleCase(item.activity)}
+                </span>
                 <div className="activity-track">
-                  <i
-                    style={{ width: `${item.score ?? 12}%` }}
-                    className={`fit-${item.condition}`}
-                  />
+                  <i style={{ width: `${item.score ?? 0}%` }} className={`fit-${item.condition}`} />
                 </div>
                 <strong className={`fit-${item.condition}`}>{titleCase(item.condition)}</strong>
               </div>
@@ -234,10 +158,31 @@ export function OverviewPage({ state, recentSnapshots, onNavigate, onRefresh }: 
             </div>
           )}
         </section>
+        <section className="surface traffic-panel">
+          <div className="surface-heading">
+            <h2>{snapshot.download_mbps !== null ? "Throughput" : "Adapter traffic"}</h2>
+            <button className="section-link" onClick={() => onNavigate("usage")}>
+              Data usage <ChevronRight size={14} />
+            </button>
+          </div>
+          {snapshot.download_mbps !== null ? (
+            <p>{metric(snapshot.download_mbps, " Mbps", 1)} download</p>
+          ) : !state.settings.usage_tracking_enabled ? (
+            <p>Usage tracking is off.</p>
+          ) : rates ? (
+            <p>
+              ↓ {rates[1].toFixed(2)} Mbps · ↑ {rates[2].toFixed(2)} Mbps
+              <br />
+              {rates[3]}s average at {clockTime(rates[0])}. Virtual adapters may overlap.
+            </p>
+          ) : (
+            <p>Waiting for two adapter samples.</p>
+          )}
+        </section>
         <section className="surface diagnosis-summary">
           <div className="surface-heading">
             <div>
-              <h2>What Zodyark sees</h2>
+              <h2>Diagnosis</h2>
               <p>Deterministic diagnosis</p>
             </div>
             <button className="section-link" onClick={() => onNavigate("diagnosis")}>
@@ -257,22 +202,26 @@ export function OverviewPage({ state, recentSnapshots, onNavigate, onRefresh }: 
           </div>
         </section>
         <section className="surface forecast-summary">
+          <svg aria-hidden="true" viewBox="0 0 340 120" preserveAspectRatio="none">
+            {Array.from({ length: 29 }, (_, i) => (
+              <path
+                key={i}
+                d={`M-10 ${72 + i * 3} C100 ${-50 + i * 7} 170 ${200 - i * 4} 360 ${i * 4}`}
+              />
+            ))}
+          </svg>
           <div className="surface-heading">
             <div>
-              <h2>Next likely change</h2>
-              <p>Internet Weather · local forecast</p>
+              <h2>Internet Weather</h2>
             </div>
             <button className="section-link" onClick={() => onNavigate("weather")}>
-              Open forecast <ChevronRight size={13} />
+              Forecast <ChevronRight size={13} />
             </button>
           </div>
           {forecast.readiness === "learning" ? (
             <div className="learning-block">
-              <div className="learning-orbit">
-                <span />
-              </div>
               <div>
-                <strong>Learning this network</strong>
+                <strong>Learning patterns</strong>
                 <p>{forecast.disclosure}</p>
                 <small>{forecast.relevant_days} relevant days recorded</small>
               </div>

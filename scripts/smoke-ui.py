@@ -28,8 +28,11 @@ def main():
                 page.set_viewport_size({"width": width, "height": height})
                 for name in VIEWS:
                     nav.get_by_role("button", name=name, exact=True).click()
-                    title = "Development preview" if name == "Overview" else name
-                    page.get_by_role("heading", name=title, exact=True).first.wait_for()
+                    title = name
+                    if name == "Overview":
+                        page.locator(".overview-page h1").wait_for()
+                    else:
+                        page.get_by_role("heading", name=title, exact=True).first.wait_for()
                     overflow = page.locator(".main-region").evaluate(
                         "element => element.scrollWidth - element.clientWidth"
                     )

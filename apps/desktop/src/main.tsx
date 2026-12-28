@@ -5,6 +5,7 @@ import { ZodyarkApp } from "./app/ZodyarkApp";
 import "@fontsource-variable/inter";
 import "uplot/dist/uPlot.min.css";
 import "./styles/global.css";
+import "./styles/forest.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {
