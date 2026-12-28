@@ -119,7 +119,11 @@ export function OverviewPage({ state, recentSnapshots, onNavigate, onRefresh }: 
           <ObservationRibbon
             condition={snapshot.condition}
             stable={stable}
-            forecastRisk={forecast.windows[0]?.poor_connection_probability ?? null}
+            forecastRisk={
+              forecast.readiness === "learning"
+                ? null
+                : (forecast.windows[0]?.poor_connection_probability ?? null)
+            }
           />
           <div className="mini-history">
             <span>Last 30 minutes</span>

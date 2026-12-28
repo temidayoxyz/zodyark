@@ -1092,23 +1092,20 @@ p {
 .activity-track i {
   height: 100%;
   display: block;
+  background: currentColor;
   border-radius: 4px;
 }
 .fit-good {
   color: var(--good);
-  background: var(--good);
 }
 .fit-limited {
   color: var(--fair);
-  background: var(--fair);
 }
 .fit-poor {
   color: var(--poor);
-  background: var(--poor);
 }
 .fit-unknown {
   color: var(--text-muted);
-  background: var(--text-muted);
 }
 .surface-note {
   margin: 5px 18px 14px;
