@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Gauge, Globe2, Laptop, Table2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import uPlot from "uplot";
@@ -206,6 +206,7 @@ export function UsagePage() {
         </div>
       </header>
       {usage.isError && <InlineError error={usage.error} retry={() => void usage.refetch()} />}
+      {navigator.platform.startsWith("Linux") && <ProcessRates />}
       {report?.quota && <QuotaCard quota={report.quota} />}
       <section className="surface">
         <div className="surface-heading">
@@ -311,5 +312,66 @@ export function UsagePage() {
         </div>
       </section>
     </div>
+  );
+}
+
+function ProcessRates() {
+  const sample = useMutation({ mutationFn: desktop.sampleProcessRates, gcTime: 0 });
+  return (
+    <section className="surface accessible-table">
+      <div className="surface-heading">
+        <div>
+          <h2>TCP traffic by process</h2>
+          <p>
+            One local snapshot over two seconds. Only established sockets with one visible owner are
+            included. UDP, short connections and inaccessible processes are omitted. No history is
+            saved.
+          </p>
+        </div>
+        <button className="button" disabled={sample.isPending} onClick={() => sample.mutate()}>
+          {sample.isPending ? "Sampling…" : "Sample now"}
+        </button>
+      </div>
+      {sample.isError && (
+        <InlineError
+          error={sample.error instanceof Error ? sample.error : new Error(String(sample.error))}
+          retry={() => sample.mutate()}
+        />
+      )}
+      {sample.data &&
+        (!sample.data.length ? (
+          <p role="status" className="surface-note">
+            No comparable TCP counters. Check for an active transfer and kernel counter support.
+          </p>
+        ) : (
+          <div className="table-scroll">
+            <table>
+              <caption>
+                Up to 25 visible processes · {new Date(sample.submittedAt).toLocaleTimeString()}
+              </caption>
+              <thead>
+                <tr>
+                  <th>Process</th>
+                  <th>PID</th>
+                  <th>Received</th>
+                  <th>Sent</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sample.data.map((row) => (
+                  <tr key={row.pid}>
+                    <td>
+                      <bdi>{row.name}</bdi>
+                    </td>
+                    <td>{row.pid}</td>
+                    <td>{bytes(row.received)}/s</td>
+                    <td>{bytes(row.sent)}/s</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
+    </section>
   );
 }

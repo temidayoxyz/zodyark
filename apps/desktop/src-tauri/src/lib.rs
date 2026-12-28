@@ -1,4 +1,5 @@
 //! Zodyark desktop coordinator. Domain logic remains in workspace crates.
+mod process_rates;
 
 use chrono::{DateTime, Duration as ChronoDuration, FixedOffset, Local, Offset, Utc};
 use serde::{Deserialize, Serialize};
@@ -1750,6 +1751,7 @@ pub fn run() {
             query_diagnoses,
             get_forecast,
             query_usage,
+            process_rates::sample_process_rates,
             update_settings,
             clear_history,
             list_routers,

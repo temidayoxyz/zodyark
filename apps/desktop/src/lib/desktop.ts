@@ -238,6 +238,10 @@ export const desktop = {
   diagnoses: (from: string, to: string, maxPoints = 100) =>
     call<Diagnosis[]>("query_diagnoses", { query: { from, to, max_points: maxPoints } }),
   forecast: () => call<Forecast>("get_forecast"),
+  sampleProcessRates: () =>
+    call<Array<{ pid: number; name: string; received: number; sent: number }>>(
+      "sample_process_rates",
+    ),
   usage: (period: UsagePeriod, from: string, to: string) =>
     call<UsageReport>("query_usage", { query: { period, from, to } }),
   routers: () => call<RouterProfile[]>("list_routers"),
