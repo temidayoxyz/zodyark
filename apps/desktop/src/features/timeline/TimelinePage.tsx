@@ -1,3 +1,4 @@
+import { summarize } from "../../lib/analysis";
 import { useQuery } from "@tanstack/react-query";
 import { Table2 } from "lucide-react";
 import uPlot from "uplot";
@@ -24,21 +25,22 @@ function TimelineChart({ points }: { points: NetworkSnapshot[] }) {
         cursor: { drag: { x: true, y: false } },
         axes: [
           { stroke: "#8b918b", grid: { stroke: "#dde1da55" } },
-          { stroke: "#8b918b", grid: { stroke: "#dde1da55" } },
+          { scale: "score", stroke: "#8695a6", grid: { stroke: "#8695a633" } },
+          { scale: "latency", side: 1, stroke: "#8695a6", grid: { show: false } },
         ],
         scales: { x: { time: true }, score: { range: [0, 100] }, latency: { auto: true } },
         series: [
           {},
           {
             label: "Health score",
-            stroke: "#71c96b",
+            stroke: "#20ac90",
             width: 2,
             scale: "score",
             value: (_self, raw) => (raw === null ? "Not measured" : `${Math.round(raw)}/100`),
           },
           {
             label: "Latency",
-            stroke: "#677f92",
+            stroke: "#8793ec",
             width: 1.5,
             scale: "latency",
             value: (_self, raw) => (raw === null ? "Not measured" : `${Math.round(raw)} ms`),
@@ -62,11 +64,18 @@ function TimelineChart({ points }: { points: NetworkSnapshot[] }) {
 
 export function TimelinePage() {
   const [hours, setHours] = useState(24);
-  const to = new Date();
-  const from = new Date(to.getTime() - hours * 3_600_000);
+
   const history = useQuery({
     queryKey: ["history", hours],
-    queryFn: () => desktop.history(from.toISOString(), to.toISOString(), 1800),
+    refetchInterval: 60000,
+    queryFn: () => {
+      const to = new Date();
+      return desktop.history(
+        new Date(to.getTime() - hours * 3600000).toISOString(),
+        to.toISOString(),
+        1800,
+      );
+    },
   });
   return (
     <div className="page timeline-page">
@@ -100,11 +109,22 @@ export function TimelinePage() {
       {history.isError && (
         <InlineError error={history.error} retry={() => void history.refetch()} />
       )}
+      {history.isPending && <p role="status">Reading local history…</p>}
+      {history.data && history.data.length > 0 && (
+        <div className="summary-grid">
+          {summarize(history.data).map(([label, value]) => (
+            <div className="surface" key={label}>
+              {label}
+              <strong>{value}</strong>
+            </div>
+          ))}
+        </div>
+      )}
       <section className="surface timeline-surface">
         <div className="surface-heading">
           <div>
             <h2>Health and response time</h2>
-            <p>Drag horizontally to inspect a smaller range</p>
+            <p>Drag to zoom · double-click to reset · refreshes every minute</p>
           </div>
           <span className="legend">
             <i className="health" />
@@ -127,7 +147,7 @@ export function TimelinePage() {
         <div className="surface-heading">
           <div>
             <h2>Accessible data table</h2>
-            <p>The same evidence without a chart</p>
+            <p>Latest 100 sampled observations · local time</p>
           </div>
           <Table2 size={17} />
         </div>
@@ -150,7 +170,10 @@ export function TimelinePage() {
                 .reverse()
                 .map((point) => (
                   <tr key={point.observed_at}>
-                    <td>{clockTime(point.observed_at)}</td>
+                    <td>
+                      {new Date(point.observed_at).toLocaleDateString()}{" "}
+                      {clockTime(point.observed_at)}
+                    </td>
                     <td>
                       <span className={`table-state state-${point.condition}`} />
                       {titleCase(point.condition)}
