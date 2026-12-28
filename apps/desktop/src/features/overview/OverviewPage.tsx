@@ -185,21 +185,18 @@ export function OverviewPage({ state, recentSnapshots, onNavigate, onRefresh }: 
             }
           />
         ) : (
-          <>
-            {" "}
-            <MetricCard
-              label="Throughput"
-              value={
-                snapshot.download_mbps === null
-                  ? "Not measured"
-                  : metric(snapshot.download_mbps, " Mbps", 1)
-              }
-              description="Capacity is only shown after a connection test with a configured throughput provider."
-              freshness={
-                snapshot.download_mbps === null ? "on request" : relativeTime(snapshot.observed_at)
-              }
-            />
-          </>
+          <MetricCard
+            label="Throughput"
+            value={
+              snapshot.download_mbps === null
+                ? "Not measured"
+                : metric(snapshot.download_mbps, " Mbps", 1)
+            }
+            description="Capacity is only shown after a connection test with a configured throughput provider."
+            freshness={
+              snapshot.download_mbps === null ? "on request" : relativeTime(snapshot.observed_at)
+            }
+          />
         )}
       </section>
 
