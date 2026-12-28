@@ -98,7 +98,7 @@ const developmentBootstrap: BootstrapState = {
     session_id: null,
     online: true,
     interface_kind: "wifi",
-    interface_label: "Development preview",
+    interface_label: "Development preview · Sample data",
     ipv4_available: true,
     ipv6_available: false,
     latency_ms: 34,
@@ -163,9 +163,9 @@ const developmentBootstrap: BootstrapState = {
     disclosure: "Zodyark is learning this network. Forecasts become available after 24 hours.",
   },
   activities: ["web_browsing", "video_meeting", "gaming", "hd_streaming", "large_download"].map(
-    (activity) => ({
+    (activity, index) => ({
       activity: activity as BootstrapState["activities"][number]["activity"],
-      score: activity === "large_download" ? null : 78,
+      score: activity === "large_download" ? null : ([96, 84, 72, 88][index] ?? null),
       condition: activity === "large_download" ? "unknown" : "good",
       confidence: "medium",
       limiting_factors:
@@ -196,7 +196,27 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
     get_forecast: developmentBootstrap.forecast,
     list_routers: [],
     list_ai_profiles: [],
-    query_history: [],
+    query_history:
+      command === "query_history"
+        ? Array.from({ length: 90 }, (_, i) => ({
+            ...developmentBootstrap.snapshot,
+            observed_at: new Date(Date.parse(now) - (89 - i) * 20000).toISOString(),
+            latency_ms:
+              i === 89
+                ? 34
+                : 13 +
+                  Math.round(
+                    9 * Math.sin(i * 0.22) ** 2 +
+                      13 * Math.cos(i * 1.7) ** 2 +
+                      23 * Math.sin(i * 0.09) ** 10 +
+                      11 * Math.cos(i * 0.81),
+                  ),
+            jitter_ms: i === 89 ? 6 : 2 + ((i * 13) % 11),
+            packet_loss_percent: i === 89 ? 0.4 : ((i * 17) % 9) / 10,
+            dns_latency_ms: i === 89 ? 23 : 9 + ((i * 7) % 23),
+            health_score: i === 89 ? 84 : 80 + ((i * 3) % 10),
+          }))
+        : [],
     query_diagnoses: [developmentBootstrap.diagnosis],
     query_usage: developmentUsageReport(
       (args?.query as { period?: UsagePeriod } | undefined)?.period ?? "daily",
@@ -219,7 +239,7 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
       loaded_latency_ms: null,
       duration_ms: 850,
       bytes_transferred: 320,
-      provider: "Development preview",
+      provider: "Development preview · Sample data",
       route: "IPv4",
       note: "Throughput remains unmeasured until a provider is configured.",
     } as T;
