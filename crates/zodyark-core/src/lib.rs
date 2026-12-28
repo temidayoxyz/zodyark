@@ -1090,6 +1090,31 @@ impl UsageAccumulator {
         delta
     }
 
+    /// A disabled or disconnected interface must establish a fresh baseline.
+    pub fn reset_baselines(&mut self) {
+        self.last.clear();
+    }
+
+    pub fn retain_interfaces(&mut self, names: &[&str]) {
+        self.last.retain(|(kind, name), _| {
+            *kind != UsageSourceKind::LocalInterface || names.contains(&name.as_str())
+        });
+    }
+
+    /// Read pending usage without consuming it until a transaction succeeds.
+    pub fn pending_samples(&self) -> Vec<UsageSample> {
+        self.pending
+            .iter()
+            .map(|((bucket_start, kind, id), (rx, tx))| UsageSample {
+                bucket_start: *bucket_start,
+                kind: *kind,
+                source_id: id.clone(),
+                rx_bytes: *rx,
+                tx_bytes: *tx,
+            })
+            .collect()
+    }
+
     /// Drains accumulated per-hour totals. Each delta is drained exactly once,
     /// so callers may flush on any cadence and add into the same stored hour.
     pub fn drain_pending(&mut self) -> Vec<UsageSample> {
@@ -1338,6 +1363,28 @@ mod tests {
         assert_eq!(report.buckets[0].covered_hours, 2);
         // The range spans 00:30–06:30 local time.
         assert_eq!(report.buckets[0].expected_hours, 6);
+    }
+
+    #[test]
+    fn disabled_intervals_are_not_charged() {
+        let mut acc = UsageAccumulator::new();
+        let now = Utc::now();
+        for value in [10, 20, 1000, 1010] {
+            if value == 1000 {
+                acc.reset_baselines();
+            }
+            acc.feed_counters(
+                now,
+                UsageSourceKind::LocalInterface,
+                "nic",
+                MonotonicCounters {
+                    rx_total: value,
+                    tx_total: 0,
+                },
+            );
+        }
+        assert_eq!(acc.pending_samples()[0].rx_bytes, 20);
+        assert_eq!(acc.pending_samples(), acc.drain_pending());
     }
 
     #[test]
