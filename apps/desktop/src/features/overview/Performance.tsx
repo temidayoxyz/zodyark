@@ -149,8 +149,8 @@ export function Performance({
             )}
           </div>
           <div className="times">
-            {[0, 1, 2, 3, 4, 5].map((i) => (
-              <span key={i}>{clockTime(new Date(start + i * 360000).toISOString())}</span>
+            {[0, 1, 2, 3, 4].map((i) => (
+              <span key={i}>{clockTime(new Date(start + i * 450000).toISOString())}</span>
             ))}
           </div>
         </section>

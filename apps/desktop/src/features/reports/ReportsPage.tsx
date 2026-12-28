@@ -101,9 +101,7 @@ export function ReportsPage() {
                 <Printer size={18} />
                 <span>
                   <strong>Connection evidence for support</strong>
-                  <small>
-                    Plain factual periods and measurements without unsupported accusations.
-                  </small>
+                  <small>Export measurements for your provider.</small>
                 </span>
               </label>
             </fieldset>
@@ -123,7 +121,7 @@ export function ReportsPage() {
                   <option value={90}>Last 90 days</option>
                 </select>
               </label>
-              <p>All local observations · up to 9,999 rows per export. Choose a new filename.</p>
+              <p className="muted text-xs">Up to 9,999 samples. Choose a new filename.</p>
             </div>
             <div className="report-checks">
               <label>
@@ -143,7 +141,6 @@ export function ReportsPage() {
         <aside className="surface report-preview">
           <div className="preview-paper">
             <div className="preview-brand">Zodyark</div>
-            <span>Deterministic local report</span>
             <h2>{kind === "summary" ? "Internet health summary" : "Connection evidence report"}</h2>
             <p>
               {redact ? "Redacted network" : "All local observations"} · Last {range * 24} hours

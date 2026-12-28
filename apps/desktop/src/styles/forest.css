@@ -237,7 +237,7 @@
 }
 .plot p,
 .dial p {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-muted);
   margin: 3px 0 0;
 }
@@ -262,7 +262,7 @@
 }
 .times,
 .grid-line {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -294,7 +294,7 @@
   transform: translateX(-50%);
   pointer-events: none;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: 12px;
   background: #0a2416;
   color: white;
   padding: 5px 10px;
@@ -379,7 +379,7 @@
   color: var(--chart);
 }
 .overview-page .activity-row > strong {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 550;
 }
 .overview-page .activity-track {
@@ -389,7 +389,7 @@
   background: var(--chart);
 }
 .overview-page .surface-note {
-  font-size: 11px;
+  font-size: 12px;
   margin: 9px 21px 16px;
   color: var(--text-muted);
 }
@@ -445,9 +445,6 @@
   }
   .reading div svg {
     width: 34%;
-  }
-  .times span:nth-child(even):not(:last-child) {
-    display: none;
   }
 }
 @media (max-width: 820px) {
@@ -766,7 +763,7 @@
   color: #dff9ed;
 }
 .impact-count span {
-  font-size: 11px;
+  font-size: 12px;
   text-transform: none;
   letter-spacing: 0;
 }
@@ -775,5 +772,81 @@
     grid-template-columns: 1fr 190px 115px;
     padding: 24px 16px;
     gap: 15px;
+  }
+}
+:root {
+  font-optical-sizing: auto;
+}
+.page-title,
+.onboarding-panel h1 {
+  line-height: 1.16;
+  letter-spacing: -0.042em;
+}
+.page-subtitle,
+.button,
+.input,
+.select,
+.textarea,
+.field input,
+.field select,
+.switch-copy strong,
+.nav-button,
+.activity-row > span {
+  font-size: 13px;
+}
+.page .surface-heading h2 {
+  line-height: 1.35;
+}
+.reading b,
+.meter b,
+.summary-grid strong,
+td,
+.bars,
+.times {
+  font-variant-numeric: tabular-nums;
+}
+.reading b {
+  letter-spacing: -0.04em;
+}
+.page
+  :is(
+    .section-copy,
+    .interpretation-copy p,
+    .recommendation-list p,
+    .switch-copy p,
+    .learning-block p
+  ) {
+  font-size: 13px;
+  line-height: 1.55;
+}
+.page :is(td, th) {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.compact-panel {
+  overflow-y: auto;
+  max-height: 100vh;
+}
+@media (max-width: 1040px) {
+  .sidebar .brand {
+    font-size: 18px;
+    padding: 0 2px;
+    gap: 7px;
+  }
+  .sidebar .nav-button {
+    font-size: 12px;
+    gap: 6px;
+    padding-inline: 4px;
+  }
+  .sidebar .jump {
+    padding-inline: 7px;
+  }
+  .reading b {
+    font-size: 27px;
+  }
+}
+@media (max-width: 1040px) {
+  .times span:nth-child(even) {
+    display: none;
   }
 }
