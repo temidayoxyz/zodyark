@@ -35,3 +35,7 @@ The first measured Vite build produced a 112.22 kB gzip main JS asset. The expan
 2. Validate hosted provider presets against accounts and real models. The public catalog and API documentation informed setup. The catalog cannot prove availability. No real credentials were used. No streaming, structured conversational history, billed token metering or AI-generated reports are provided. Generated interpretations require human review.
 3. History spans this computer's networks. Full-range sampling may miss brief events. Probe loss is a failed-request fraction. Adapter traffic may include tunnels and LAN traffic. There is no per-process attribution, packet inspection or active capacity test. Router counters require hardware verification.
 4. Validate native accessibility and extended monitoring. Review Rust advisories, notices, dependencies and release artifacts before signing. The three-platform workflow has not been run in GitHub Actions here. There is no automatic update channel.
+
+## Local package inspection
+
+Tauri produced the unsigned `Zodyark_2.0.0_amd64.deb` on Debian 13. Inspection with dpkg-deb confirmed package version 2.0.0, amd64 architecture, GTK/WebKit/appindicator dependencies, desktop entry, icons and the executable. The extracted executable matched the optimized binary byte for byte. A repeated bundling pass warned that the bundle-type marker was missing after the first pass patched the same executable. Rebuild from clean outputs before distribution. Automatic updates are not configured. This package is for local evaluation only.
