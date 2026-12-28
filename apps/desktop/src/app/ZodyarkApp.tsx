@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { Search } from "lucide-react";
+import { Search, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bot,
@@ -61,6 +61,22 @@ function applyTheme(theme: BootstrapState["settings"]["theme"]) {
 function FullApp({ state, refresh }: { state: BootstrapState; refresh: () => void }) {
   const page = useUiStore((store) => store.page);
   const setPage = useUiStore((store) => store.setPage);
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem("sidebarCollapsed") === "1";
+    } catch {
+      return false;
+    }
+  });
+  function toggleSidebar() {
+    setCollapsed(!collapsed);
+    try {
+      localStorage.setItem("sidebarCollapsed", collapsed ? "0" : "1");
+    } catch {
+      /* Session-only if storage is restricted. */
+    }
+  }
+  const sidebarLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const results = navigation.filter((item) =>
@@ -73,6 +89,10 @@ function FullApp({ state, refresh }: { state: BootstrapState; refresh: () => voi
   }
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key === "\\") {
+        event.preventDefault();
+        toggleSidebar();
+      }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setOpen(true);
@@ -80,7 +100,7 @@ function FullApp({ state, refresh }: { state: BootstrapState; refresh: () => voi
     }
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
-  }, []);
+  }, [collapsed]);
   const to = new Date();
   const from = new Date(to.getTime() - 30 * 60_000);
   const recent = useQuery({
@@ -125,12 +145,26 @@ function FullApp({ state, refresh }: { state: BootstrapState; refresh: () => voi
     ),
   }[page];
   return (
-    <div className="app-shell">
+    <div className={collapsed ? "app-shell collapsed" : "app-shell"}>
       <aside className="sidebar">
-        <Brand />
+        <div className="rail-heading">
+          <Brand compact={collapsed} />
+          <button
+            onClick={toggleSidebar}
+            aria-label={sidebarLabel}
+            title={sidebarLabel + " (Ctrl / ⌘ + \\)"}
+            aria-expanded={!collapsed}
+          >
+            {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+          </button>
+        </div>
         <Dialog.Root open={open} onOpenChange={setOpen}>
-          <Dialog.Trigger className="jump">
-            <Search size={14} /> Search <kbd>Ctrl K</kbd>
+          <Dialog.Trigger
+            className="jump"
+            aria-label="Search views"
+            title="Search views (Ctrl / ⌘ + K)"
+          >
+            <Search size={14} /> <span>Search</span> <kbd>Ctrl K</kbd>
           </Dialog.Trigger>
           <Dialog.Portal>
             <Dialog.Overlay className="shade" />
@@ -160,6 +194,7 @@ function FullApp({ state, refresh }: { state: BootstrapState; refresh: () => voi
           {navigation.map(({ id, label, icon: Icon }) => (
             <button
               aria-label={label}
+              title={collapsed ? label : undefined}
               aria-current={page === id ? "page" : undefined}
               className={`nav-button ${page === id ? "active" : ""}`}
               onClick={() => setPage(id)}
@@ -174,7 +209,7 @@ function FullApp({ state, refresh }: { state: BootstrapState; refresh: () => voi
           ))}
         </nav>
       </aside>
-      <main className="main-region">
+      <main key={page} className="main-region">
         <Suspense fallback={<div className="page section-loading">Opening local view…</div>}>
           {content}
         </Suspense>
