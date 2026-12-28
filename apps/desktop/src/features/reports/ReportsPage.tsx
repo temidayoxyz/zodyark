@@ -1,20 +1,31 @@
 import { save } from "@tauri-apps/plugin-dialog";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Braces, FileSpreadsheet, FileText, Lock, Printer, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { InlineError } from "../../components/InlineError";
+import { summarize } from "../../lib/analysis";
 import { desktop } from "../../lib/desktop";
 
 type Format = "csv" | "json" | "html";
 
 export function ReportsPage() {
-  const [range, setRange] = useState(7);
+  const [range, setRange] = useState(1);
+  const history = useQuery({
+    queryKey: ["report-preview", range],
+    queryFn: () =>
+      desktop.history(
+        new Date(Date.now() - range * 86400000).toISOString(),
+        new Date().toISOString(),
+        10000,
+      ),
+  });
   const [kind, setKind] = useState<"summary" | "provider_complaint">("summary");
-  const [technical, setTechnical] = useState(true);
-  const [redact, setRedact] = useState(false);
+
+  const [redact, setRedact] = useState(true);
   const [lastPath, setLastPath] = useState<string | null>(null);
   const exportMutation = useMutation({
     mutationFn: async (format: Format) => {
+      setLastPath(null);
       const extension = format;
       const path = await save({
         title: "Save Zodyark report",
@@ -30,11 +41,11 @@ export function ReportsPage() {
         options: {
           from: from.toISOString(),
           to: to.toISOString(),
-          network_name: "Current network",
+          network_name: "All local observations",
           redact_network_name: redact,
-          include_technical_details: technical,
+          include_technical_details: true,
           include_router_metrics: false,
-          include_forecast_accuracy: technical,
+          include_forecast_accuracy: false,
           report_kind: kind,
         },
       });
@@ -107,33 +118,17 @@ export function ReportsPage() {
                   value={range}
                   onChange={(event) => setRange(Number(event.target.value))}
                 >
+                  <option value={1 / 24}>Last hour</option>
+                  <option value={0.25}>Last 6 hours</option>
                   <option value={1}>Last 24 hours</option>
                   <option value={7}>Last 7 days</option>
                   <option value={30}>Last 30 days</option>
                   <option value={90}>Last 90 days</option>
                 </select>
               </label>
-              <label className="field">
-                <span>Network</span>
-                <select className="select">
-                  <option>Current network</option>
-                </select>
-              </label>
+              <p>All local observations · up to 9,999 rows per export. Choose a new filename.</p>
             </div>
             <div className="report-checks">
-              <label>
-                <input
-                  type="checkbox"
-                  checked={technical}
-                  onChange={(event) => setTechnical(event.target.checked)}
-                />
-                <span>
-                  <strong>Include technical details</strong>
-                  <small>
-                    Add p95 latency, probe methods, and forecast accuracy when available.
-                  </small>
-                </span>
-              </label>
               <label>
                 <input
                   type="checkbox"
@@ -154,20 +149,24 @@ export function ReportsPage() {
             <span>Deterministic local report</span>
             <h2>{kind === "summary" ? "Internet health summary" : "Connection evidence report"}</h2>
             <p>
-              Current network · Last {range} {range === 1 ? "day" : "days"}
+              {redact ? "Redacted network" : "All local observations"} · Last {range * 24} hours
             </p>
             <div className="preview-rule" />
-            <div className="preview-metrics">
-              <i />
-              <i />
-              <i />
-            </div>
-            <div className="preview-lines">
-              <i />
-              <i />
-              <i />
-              <i />
-            </div>
+            {history.isPending ? (
+              <p>Reading measurements…</p>
+            ) : history.isError ? (
+              <InlineError error={history.error} />
+            ) : !history.data.length ? (
+              <p>No measurements in this period.</p>
+            ) : history.data.length >= 10000 ? (
+              <p>Too many observations. Choose a shorter range.</p>
+            ) : (
+              summarize(history.data).map(([label, value]) => (
+                <p key={label}>
+                  {label} · <strong>{value}</strong>
+                </p>
+              ))
+            )}
           </div>
           <div className="preview-note">
             <Lock size={14} />
@@ -183,7 +182,9 @@ export function ReportsPage() {
         <button
           className="export-button"
           onClick={() => exportMutation.mutate("csv")}
-          disabled={exportMutation.isPending}
+          disabled={
+            exportMutation.isPending || !history.data?.length || history.data.length >= 10000
+          }
         >
           <FileSpreadsheet size={20} />
           <span>
@@ -194,7 +195,9 @@ export function ReportsPage() {
         <button
           className="export-button"
           onClick={() => exportMutation.mutate("json")}
-          disabled={exportMutation.isPending}
+          disabled={
+            exportMutation.isPending || !history.data?.length || history.data.length >= 10000
+          }
         >
           <Braces size={20} />
           <span>
@@ -205,7 +208,9 @@ export function ReportsPage() {
         <button
           className="export-button primary"
           onClick={() => exportMutation.mutate("html")}
-          disabled={exportMutation.isPending}
+          disabled={
+            exportMutation.isPending || !history.data?.length || history.data.length >= 10000
+          }
         >
           <FileText size={20} />
           <span>
