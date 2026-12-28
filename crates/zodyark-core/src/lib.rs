@@ -1388,7 +1388,7 @@ mod tests {
         assert!(!accumulator.has_pending());
         assert_eq!(accumulator.session_totals().rx_bytes, 2_400);
         // Draining again yields nothing: each delta is stored exactly once.
-        assert!(accumulator.drain_pending().is_empty());
+        assert_eq!(accumulator.drain_pending().len(), 0);
     }
 
     #[test]

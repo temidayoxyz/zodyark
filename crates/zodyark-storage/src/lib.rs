@@ -445,11 +445,12 @@ mod tests {
             .record_usage_samples(std::slice::from_ref(&sample))
             .await?;
         database.clear_history().await?;
-        assert!(
+        assert_eq!(
             database
                 .query_usage(Utc::now() - Duration::days(1), Utc::now())
                 .await?
-                .is_empty()
+                .len(),
+            0
         );
         Ok(())
     }

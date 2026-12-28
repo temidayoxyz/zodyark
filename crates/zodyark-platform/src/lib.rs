@@ -153,6 +153,6 @@ mod tests {
                 .all(|counter| !counter.name.to_lowercase().contains("loopback"))
         );
         // At least one adapter exists on any machine that runs the test suite.
-        assert!(!counters.is_empty());
+        assert_ne!(counters.len(), 0);
     }
 }
