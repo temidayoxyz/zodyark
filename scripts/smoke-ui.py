@@ -15,7 +15,7 @@ def main():
         browser = playwright.chromium.launch(executable_path=which("chromium"))
         page = browser.new_page(viewport={"width": 1180, "height": 760})
         errors = []
-        page.on("pageerror", errors.append)
+        page.on("pageerror", lambda error: errors.append(error))
         page.goto("http://127.0.0.1:1420/")
         for _ in range(4):
             page.get_by_text("Continue", exact=True).click()
