@@ -169,6 +169,7 @@ struct RuntimeData {
 struct MonitoringSupervisor {
     status_tx: watch::Sender<MonitoringStatus>,
     cancellation: Mutex<Option<CancellationToken>>,
+    worker: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
 }
 
 impl MonitoringSupervisor {
@@ -177,6 +178,7 @@ impl MonitoringSupervisor {
         Self {
             status_tx,
             cancellation: Mutex::new(None),
+            worker: Mutex::new(None),
         }
     }
 
@@ -192,23 +194,26 @@ impl MonitoringSupervisor {
         let cancellation = CancellationToken::new();
         *guard = Some(cancellation.clone());
         let status = self.status_tx.clone();
-        tauri::async_runtime::spawn(async move {
+        *self.worker.lock().await = Some(tauri::async_runtime::spawn(async move {
             monitoring_loop(app, runtime, status, cancellation).await;
-        });
+        }));
     }
 
     fn pause(&self) {
-        let _ = self.status_tx.send(MonitoringStatus::Paused);
+        self.status_tx.send_replace(MonitoringStatus::Paused);
     }
     fn resume(&self) {
-        let _ = self.status_tx.send(MonitoringStatus::Running);
+        self.status_tx.send_replace(MonitoringStatus::Running);
     }
 
     async fn shutdown(&self) {
         if let Some(token) = self.cancellation.lock().await.take() {
             token.cancel();
         }
-        let _ = self.status_tx.send(MonitoringStatus::Stopped);
+        if let Some(worker) = self.worker.lock().await.take() {
+            let _ = tokio::time::timeout(Duration::from_secs(10), worker).await;
+        }
+        self.status_tx.send_replace(MonitoringStatus::Stopped);
     }
 }
 
@@ -551,11 +556,18 @@ async fn monitoring_loop(
         Ok(value) => value,
         Err(error) => {
             tracing::error!(error = %error, "probe runner initialization failed");
-            let _ = status.send(MonitoringStatus::Stopped);
+            status.send_replace(MonitoringStatus::Stopped);
             return;
         }
     };
-    let _ = status.send(MonitoringStatus::Running);
+    let mut changes = status.subscribe();
+    status.send_if_modified(|value| {
+        if *value != MonitoringStatus::Starting {
+            return false;
+        }
+        *value = MonitoringStatus::Running;
+        true
+    });
     let mut outage_started_at: Option<DateTime<Utc>> = None;
     let mut outage_alerted = false;
     let mut poor_started_at: Option<DateTime<Utc>> = None;
@@ -569,14 +581,27 @@ async fn monitoring_loop(
         // Usage accounting and retention keep running while monitoring is paused.
         enforce_retention_once(&runtime).await;
         usage_tick(&app, &runtime).await;
+        if changes.has_changed().unwrap_or(false) {
+            let _ = app.emit("zodyark://status", *changes.borrow_and_update());
+        }
         if *status.borrow() == MonitoringStatus::Paused {
             tokio::select! {
                 () = cancellation.cancelled() => break,
-                () = tokio::time::sleep(Duration::from_millis(400)) => continue,
+                _ = changes.changed() => {
+                    let _=app.emit("zodyark://status",*changes.borrow());
+                    continue;
+                }
+                () = tokio::time::sleep(USAGE_SAMPLE_INTERVAL) => continue,
             }
         }
         let previous = runtime.snapshot.read().await.clone();
         let current = collect_snapshot(&runner, &previous, cancellation.child_token()).await;
+        if cancellation.is_cancelled() {
+            break;
+        }
+        if *status.borrow() == MonitoringStatus::Paused {
+            continue;
+        }
         let current_diagnosis = diagnose(&current);
         let current_activities = assess_activities(&current);
         if let Err(error) = runtime.storage.insert_snapshot(&current).await {
@@ -704,6 +729,7 @@ async fn monitoring_loop(
         };
         tokio::select! {
             () = cancellation.cancelled() => break,
+            _ = changes.changed() => {let _=app.emit("zodyark://status",*changes.borrow());}
             () = tokio::time::sleep(interval) => {},
         }
     }
@@ -714,7 +740,7 @@ async fn monitoring_loop(
     {
         tracing::warn!(error = %error, "final usage flush failed");
     }
-    let _ = status.send(MonitoringStatus::Stopped);
+    status.send_replace(MonitoringStatus::Stopped);
 }
 
 async fn manual_connection_test(runtime: &RuntimeData) -> Result<ConnectionTestResult, AppError> {
@@ -1689,5 +1715,18 @@ pub fn run() {
 
     if let Err(error) = builder.run(tauri::generate_context!()) {
         eprintln!("Zodyark failed to start: {error}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn status_is_retained_without_subscribers() {
+        let supervisor = MonitoringSupervisor::new();
+        supervisor.pause();
+        assert_eq!(supervisor.status(), MonitoringStatus::Paused);
+        supervisor.resume();
+        assert_eq!(supervisor.status(), MonitoringStatus::Running);
     }
 }

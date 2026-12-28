@@ -210,6 +210,11 @@ export function ZodyarkApp() {
   });
   useEffect(() => {
     let disposed = false;
+    const status = desktop.onStatus((monitoring_status) =>
+      client.setQueryData<BootstrapState>(["bootstrap"], (current) =>
+        current ? { ...current, monitoring_status } : current,
+      ),
+    );
     const assessment = desktop.onAssessment(([diagnosis, activities]) =>
       client.setQueryData<BootstrapState>(["bootstrap"], (current) =>
         current ? { ...current, diagnosis, activities } : current,
@@ -239,6 +244,7 @@ export function ZodyarkApp() {
       });
     return () => {
       disposed = true;
+      void status.then((stop) => stop());
       void assessment.then((stop) => stop());
       stopSnapshot();
       stopForecast();
