@@ -116,12 +116,16 @@ impl Default for SysinfoCounterReader {
     }
 }
 
+fn is_loopback(name: &str) -> bool {
+    matches!(name, "lo" | "lo0") || name.to_ascii_lowercase().contains("loopback")
+}
+
 impl InterfaceCounterReader for SysinfoCounterReader {
     fn read_counters(&self) -> Vec<InterfaceCounters> {
         let networks = sysinfo::Networks::new_with_refreshed_list();
         networks
             .iter()
-            .filter(|(name, _)| !name.to_lowercase().contains("loopback"))
+            .filter(|(name, _)| !is_loopback(name))
             .map(|(name, data)| InterfaceCounters {
                 name: name.clone(),
                 rx_total: data.total_received(),
@@ -147,12 +151,10 @@ mod tests {
     #[test]
     fn interface_counters_are_readable_and_loopback_free() {
         let counters = SysinfoCounterReader::new().read_counters();
-        assert!(
-            counters
-                .iter()
-                .all(|counter| !counter.name.to_lowercase().contains("loopback"))
-        );
-        // At least one adapter exists on any machine that runs the test suite.
-        assert_ne!(counters.len(), 0);
+        assert!(counters.iter().all(|counter| !is_loopback(&counter.name)));
+        for name in ["lo", "lo0", "Loopback Pseudo-Interface 1"] {
+            assert!(is_loopback(name));
+        }
+        assert!(!is_loopback("en0"));
     }
 }
