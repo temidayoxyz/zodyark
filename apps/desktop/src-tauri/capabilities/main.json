@@ -11,8 +11,6 @@
     "core:window:allow-close",
     "autostart:default",
     "dialog:allow-save",
-    "dialog:allow-open",
-    "notification:default",
-    "opener:allow-open-path"
+    "notification:default"
   ]
 }
