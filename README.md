@@ -6,6 +6,13 @@ Zodyark records how your internet connection behaves over time. Check whether de
 
 **2.0.0 is a release candidate in this tree.** See [release notes](docs/releases/v2.0.0.md) and [published versions](https://github.com/temidayoxyz/zodyark/releases). Verify the tag and platform before installing. Older releases have a different interface.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-2-dark.png">
+  <img alt="Zodyark 2.0 development preview with health score, probe metrics and diagnosis" src="docs/screenshots/overview-2-light.png">
+</picture>
+
+*Captured from the 2.0 frontend with the development fixture. Values are illustrative. [Dark theme](docs/screenshots/overview-2-dark.png) · [Provider setup](docs/screenshots/assistant-2.png)*
+
 ## Install and start
 
 The build matrix targets Windows x64 (NSIS and MSI), macOS Intel and Apple silicon (app and DMG), and Linux x64 (Debian package and AppImage). Check the [engineering report](docs/engineering-2.0.md) for validation scope. An unsigned development package is unsuitable for managed deployment.
