@@ -79,3 +79,46 @@ it("tests connectivity without including telemetry", async () => {
   await screen.findByText(/Model responded/);
   expect(ask.mock.calls[0]?.[1].evidence).toEqual([]);
 });
+
+it("shows incremental text while waiting and discards it on interruption", async () => {
+  const profile = {
+    id: "stream",
+    display_name: "Local",
+    model: "fixture",
+    endpoint_url: "http://localhost:11434/api/generate",
+    streaming: true,
+    api_style: "ollama",
+  } as AiProfile;
+  vi.spyOn(desktop, "aiProfiles").mockResolvedValue([profile]);
+  vi.spyOn(desktop, "previewAi").mockResolvedValue({
+    api_style: "ollama",
+    endpoint_origin: "http://localhost:11434",
+    body: { stream: true },
+    disclosure: "fixture",
+  });
+  let abort = () => {};
+  vi.spyOn(desktop, "askAi").mockImplementation(
+    (_id, _question, emit) =>
+      new Promise((_resolve, reject) => {
+        emit?.("First fragment");
+        emit?.(" and second");
+        abort = () => reject(new Error("Stream interrupted"));
+      }),
+  );
+  vi.spyOn(desktop, "cancelAi").mockImplementation(() => {
+    abort();
+    return Promise.resolve();
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <AssistantPage state={await desktop.bootstrap()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByText("Preview payload"));
+  await screen.findByText("Payload preview");
+  fireEvent.click(screen.getByText("Send to provider"));
+  await screen.findByText("First fragment and second");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await screen.findByText("Stream interrupted");
+  expect(screen.queryByText("First fragment and second")).toBeNull();
+});
