@@ -1,3 +1,4 @@
+import type { Model } from "../features/assistant/providers";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
@@ -222,6 +223,7 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
       route: "IPv4",
       note: "Throughput remains unmeasured until a provider is configured.",
     } as T;
+  if (!(command in fallbacks)) throw new Error("This action needs the desktop runtime.");
   return fallbacks[command] as T;
 }
 
@@ -239,6 +241,17 @@ export const desktop = {
   usage: (period: UsagePeriod, from: string, to: string) =>
     call<UsageReport>("query_usage", { query: { period, from, to } }),
   routers: () => call<RouterProfile[]>("list_routers"),
+  discoverModels: (endpoint: string) =>
+    call<Record<string, Model[]>>("discover_models", {
+      endpoint,
+    }),
+  cancelAi: () => call<void>("cancel_ai"),
+  onAssessment: (handler: (data: [Diagnosis, BootstrapState["activities"]]) => void) =>
+    isTauri()
+      ? listen<[Diagnosis, BootstrapState["activities"]]>("zodyark://assessment", (event) =>
+          handler(event.payload),
+        )
+      : Promise.resolve(() => undefined),
   aiProfiles: () => call<AiProfile[]>("list_ai_profiles"),
   saveAiProfile: (profile: AiProfile, apiKey?: string) =>
     call<AiProfile>("save_ai_profile", { input: { profile, api_key: apiKey ?? null } }),
