@@ -11,7 +11,7 @@ Zodyark records how your internet connection behaves over time. Check whether de
   <img alt="Zodyark 2.0 development preview with health score, probe metrics and diagnosis" src="docs/screenshots/overview-2-light.png">
 </picture>
 
-*Captured from the 2.0 frontend with the development fixture. Values are illustrative. [Dark theme](docs/screenshots/overview-2-dark.png) · [Provider setup](docs/screenshots/assistant-2.png)*
+*Captured from the 2.0 frontend with the development fixture. Values are illustrative. [First launch](docs/screenshots/onboarding.png) · [Collapsed rail](docs/screenshots/compact-rail.png) · [Diagnosis](docs/screenshots/diagnosis.png) · [Dark theme](docs/screenshots/overview-2-dark.png) · [Provider setup](docs/screenshots/assistant-2.png)*
 
 ## Install and start
 
@@ -25,20 +25,20 @@ On first launch, choose monitoring preferences. Allow outbound DNS, TCP and HTTP
 
 ## Investigate a connection
 
-1. **Overview** shows a score out of 100, probe latency, variation, failed checks and resolver timing. When usage tracking is on, wait for two adapter samples to see transfer rates. These rates describe traffic and cannot establish maximum connection speed.
+1. **Overview** shows a score out of 100, probe latency, variation, failed checks and resolver timing. Select a metric to chart 30 minutes of interval averages. Use the arrow keys on the chart to inspect values. When usage tracking is on, wait for two adapter samples to see transfer rates. These rates describe traffic and cannot establish maximum connection speed.
 2. **Diagnosis** explains which observations support a finding. A failed probe can reflect a blocked destination. It cannot identify a responsible party by itself.
 3. **Timeline** covers one hour through 30 days. Drag to zoom, double-click to reset or use the latest-samples table. Summaries describe sampled observations. Unobserved periods do not count as downtime.
-4. **Data usage** groups local counters by adapter and period. A monthly cap is optional. Virtual interfaces and router totals may overlap. Experimental gateway polling requires opt-in and compatible UPnP hardware.
+4. **Data usage** groups local counters by adapter and period. A monthly cap is optional. On Linux with iproute2, sample visible TCP connections by process for two seconds. The result excludes shared sockets, UDP and connections absent from either sample. Virtual interfaces and router totals may overlap. Experimental gateway polling requires opt-in and compatible UPnP hardware.
 5. **Internet Weather** estimates risk in half-hour windows from this computer's history. Allow at least a day and enough comparable samples. Switching networks can confound the estimate.
 6. **Reports** exports CSV measurements or JSON and self-contained HTML summaries. Choose a new filename. Narrow the range if it contains 10,000 or more observations.
 
-Use Ctrl+K or Command+K to find any view. Settings includes system, light and dark themes, retention and deletion. Pausing connection checks leaves usage tracking active until disabled separately.
+Use Ctrl+K or Command+K to find any view. Use the sidebar toggle or Ctrl/Command + backslash to switch between labels and icons. Settings includes system, light and dark themes, retention and deletion. Pausing connection checks leaves usage tracking active until disabled separately.
 
 ## Optional AI
 
 Open Assistant, add a provider and verify the full endpoint. For Ollama, start the local server with an installed model and select **List local models**. For LM Studio, load a model and enable its local server. For a hosted provider, browse models.dev or enter a supported text model manually. Add the API key in the password field. The selected profile becomes the default.
 
-The inference test sends a fixed prompt without measurements and can incur charges. For analysis, select current evidence or add a sampled 24-hour or seven-day summary. Preview the payload, check the destination and send explicitly. Avoid putting sensitive details in the question. See [provider configuration](docs/ai-providers.md).
+Enable streaming when creating a compatible profile to see the response as it arrives. Stop cancels the pending request. The inference test sends a fixed prompt without measurements and can incur charges. For analysis, select current evidence or add a sampled 24-hour or seven-day summary. Preview the payload, check the destination and send explicitly. Avoid putting sensitive details in the question. See [provider configuration](docs/ai-providers.md).
 
 ## Privacy
 
