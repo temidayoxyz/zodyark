@@ -61,15 +61,13 @@ it("tests connectivity without including telemetry", async () => {
     endpoint_url: "http://localhost:11434/api/generate",
   } as AiProfile;
   vi.spyOn(desktop, "aiProfiles").mockResolvedValue([profile]);
-  const ask = vi
-    .spyOn(desktop, "askAi")
-    .mockResolvedValue({
-      text: "OK",
-      authoritative: false,
-      model: "local",
-      provider_name: "Test",
-      created_at: "",
-    });
+  const ask = vi.spyOn(desktop, "askAi").mockResolvedValue({
+    text: "OK",
+    authoritative: false,
+    model: "local",
+    provider_name: "Test",
+    created_at: "",
+  });
   render(
     <QueryClientProvider client={new QueryClient()}>
       <AssistantPage state={await desktop.bootstrap()} />
