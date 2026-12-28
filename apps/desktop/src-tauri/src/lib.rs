@@ -15,6 +15,7 @@ use tauri::{
 };
 use tauri_plugin_autostart::ManagerExt as AutostartManagerExt;
 use tauri_plugin_notification::NotificationExt;
+use tokio::io::AsyncWriteExt;
 use tokio::sync::{Mutex, RwLock, watch};
 use tokio_util::sync::CancellationToken;
 use ts_rs::TS;
@@ -215,6 +216,8 @@ struct AppState {
     runtime: RuntimeData,
     supervisor: MonitoringSupervisor,
     ai_client: AiClient,
+    profile_lock: Mutex<()>,
+    pending_ai: Mutex<Option<CancellationToken>>,
 }
 
 fn command_error(
@@ -552,10 +555,10 @@ async fn monitoring_loop(
     let mut outage_alerted = false;
     let mut poor_started_at: Option<DateTime<Utc>> = None;
     let mut poor_alerted = false;
+    let mut last_forecast: Option<std::time::Instant> = None;
     let mut forecast_alerted_for: Option<DateTime<Utc>> = None;
     loop {
         if cancellation.is_cancelled() {
-    let mut last_forecast: Option<std::time::Instant> = None;
             break;
         }
         // Usage accounting and retention keep running while monitoring is paused.
@@ -675,7 +678,10 @@ async fn monitoring_loop(
             forecast_alerted_for = Some(window.starts_at);
         }
         let _ = app.emit("zodyark://snapshot", &current);
-        let _ = app.emit("zodyark://diagnosis", &current_diagnosis);
+        let _ = app.emit(
+            "zodyark://assessment",
+            (&current_diagnosis, &current_activities),
+        );
         let _ = app.emit("zodyark://forecast", &current_forecast);
         if let Some(tray) = app.tray_by_id("zodyark-tray") {
             let score = current
@@ -1009,6 +1015,8 @@ async fn update_settings(
 
 #[tauri::command]
 async fn clear_history(state: State<'_, AppState>) -> Result<(), AppError> {
+    let mut usage = state.runtime.usage.accumulator.lock().await;
+    let mut forecast = state.runtime.forecast.write().await;
     state
         .runtime
         .storage
@@ -1022,7 +1030,10 @@ async fn clear_history(state: State<'_, AppState>) -> Result<(), AppError> {
                 error,
                 true,
             )
-        })
+        })?;
+    *usage = UsageAccumulator::default();
+    *forecast = generate_forecast(&[], None, Utc::now(), 12);
+    Ok(())
 }
 
 #[tauri::command]
@@ -1078,6 +1089,39 @@ async fn save_ai_profile(
     input: SaveAiProfileInput,
     state: State<'_, AppState>,
 ) -> Result<AiProfile, AppError> {
+    let _guard = state.profile_lock.lock().await;
+    if input.profile.api_key_reference
+        != input
+            .api_key
+            .as_ref()
+            .filter(|s| !s.is_empty())
+            .map(|_| format!("ai:{}:api-key", input.profile.id))
+        || !input.profile.custom_headers.is_empty()
+        || state
+            .runtime
+            .storage
+            .list_ai_profiles()
+            .await
+            .map_err(|e| {
+                command_error(
+                    "ai.read",
+                    ErrorCategory::Database,
+                    "Could not check profile.",
+                    e,
+                    true,
+                )
+            })?
+            .iter()
+            .any(|p| p.id == input.profile.id)
+    {
+        return Err(command_error(
+            "ai.identity",
+            ErrorCategory::SecretStore,
+            "Create a new provider profile.",
+            "invalid profile identity",
+            false,
+        ));
+    }
     input.profile.validate().map_err(|error| {
         command_error(
             "ai.configuration",
@@ -1106,6 +1150,9 @@ async fn save_ai_profile(
         .save_ai_profile(&input.profile)
         .await
         .map_err(|error| {
+            if let Some(reference) = input.profile.api_key_reference.as_deref() {
+                let _ = NativeSecretStore::delete(reference);
+            }
             command_error(
                 "storage.ai_profile",
                 ErrorCategory::Database,
@@ -1119,6 +1166,7 @@ async fn save_ai_profile(
 
 #[tauri::command]
 async fn delete_ai_profile(id: Uuid, state: State<'_, AppState>) -> Result<(), AppError> {
+    let _guard = state.profile_lock.lock().await;
     let profiles = state
         .runtime
         .storage
@@ -1211,6 +1259,15 @@ async fn ask_ai(
                 false,
             )
         })?;
+    profile.validate().map_err(|e| {
+        command_error(
+            "ai.invalid",
+            ErrorCategory::Http,
+            "Recreate the profile with a valid endpoint.",
+            e,
+            false,
+        )
+    })?;
     let key = profile
         .api_key_reference
         .as_deref()
@@ -1226,25 +1283,82 @@ async fn ask_ai(
             )
         })?
         .flatten();
-    state
+    if profile.api_key_reference.is_some() && key.is_none() {
+        return Err(command_error(
+            "ai.key",
+            ErrorCategory::SecretStore,
+            "Stored key unavailable. Unlock the OS credential vault or recreate the profile.",
+            "missing credential",
+            true,
+        ));
+    }
+    let token = CancellationToken::new();
+    {
+        let mut pending = state.pending_ai.lock().await;
+        if pending.is_some() {
+            return Err(command_error(
+                "ai.busy",
+                ErrorCategory::Http,
+                "Finish the current request first.",
+                "busy",
+                true,
+            ));
+        }
+        *pending = Some(token.clone());
+    }
+    let result = state
         .ai_client
         .send(
             &profile,
             &context,
             key.as_deref(),
             &BTreeMap::default(),
-            CancellationToken::new(),
+            token,
         )
         .await
         .map_err(|error| {
             command_error(
                 "ai.request",
                 ErrorCategory::Http,
-                "The AI provider did not complete the request.",
+                match &error {
+                    zodyark_ai::AiError::Authentication => "Check the API key and model access.",
+                    zodyark_ai::AiError::RateLimit => "Provider rate limit reached. Retry later.",
+                    zodyark_ai::AiError::Cancelled => "Request cancelled.",
+                    zodyark_ai::AiError::Timeout => {
+                        "Request timed out. Check the provider or increase the timeout."
+                    }
+                    _ => "Check the endpoint, model and response format.",
+                },
                 error,
                 true,
             )
-        })
+        });
+    *state.pending_ai.lock().await = None;
+    result
+}
+
+#[tauri::command]
+async fn cancel_ai(state: State<'_, AppState>) -> Result<(), AppError> {
+    if let Some(token) = state.pending_ai.lock().await.as_ref() {
+        token.cancel();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn discover_models(
+    endpoint: String,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, AppError> {
+    state.ai_client.discover(&endpoint).await.map_err(|e| {
+        command_error(
+            "ai.discovery",
+            ErrorCategory::Http,
+            "Model list unavailable. Check the server or enter a model manually.",
+            e,
+            true,
+        )
+    })
 }
 
 #[tauri::command]
@@ -1268,6 +1382,15 @@ async fn export_report(
                 true,
             )
         })?;
+    if snapshots.is_empty() || snapshots.len() >= 10_000 {
+        return Err(command_error(
+            "report.limit",
+            ErrorCategory::Database,
+            "Choose a period with 1 to 9,999 observations.",
+            "report size limit",
+            false,
+        ));
+    }
     let diagnoses = state
         .runtime
         .storage
@@ -1304,11 +1427,21 @@ async fn export_report(
         })?,
         ExportFormat::Html => render_html(&summary, request.options.report_kind),
     };
-    tokio::fs::write(&path, contents).await.map_err(|error| {
+    async {
+        let mut output = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .await?;
+        output.write_all(contents.as_bytes()).await?;
+        output.flush().await
+    }
+    .await
+    .map_err(|error| {
         command_error(
             "report.write",
             ErrorCategory::Filesystem,
-            "The report could not be saved at the selected location.",
+            "Choose a new filename in a writable folder. Existing files are protected.",
             error,
             true,
         )
@@ -1473,6 +1606,8 @@ pub fn run() {
                 runtime: runtime.clone(),
                 supervisor,
                 ai_client,
+                profile_lock: Mutex::new(()),
+                pending_ai: Mutex::new(None),
             });
             create_tray(app)?;
             for label in ["main", "compact"] {
@@ -1537,6 +1672,8 @@ pub fn run() {
             delete_ai_profile,
             preview_ai_payload,
             ask_ai,
+            discover_models,
+            cancel_ai,
             export_report,
         ]);
 
