@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Activity, ChevronRight, FlaskConical, Moon, Pause, Play, RefreshCw } from "lucide-react";
 import { useMutation } from "@tanstack/react-query";
 import { ConditionPill } from "../../components/ConditionPill";
@@ -30,6 +31,14 @@ const activityNames: Record<string, string> = {
 
 export function OverviewPage({ state, recentSnapshots, onNavigate, onRefresh }: OverviewProps) {
   const { snapshot, diagnosis, forecast, activities, monitoring_status: monitoring } = state;
+  const [rates, setRates] = useState<[string, number, number, number]>();
+  useEffect(() => {
+    if (!state.settings.usage_tracking_enabled) return;
+    const listener = desktop.onRates(setRates);
+    return () => {
+      void listener.then((stop) => stop());
+    };
+  }, [state.settings.usage_tracking_enabled]);
   const test = useMutation({ mutationFn: desktop.runTest, onSuccess: onRefresh });
   const toggle = useMutation({
     mutationFn: monitoring === "paused" ? desktop.resume : desktop.pause,
@@ -157,18 +166,41 @@ export function OverviewPage({ state, recentSnapshots, onNavigate, onRefresh }: 
           description="Time to translate a configured test name into an internet address. Zodyark does not collect browsing queries."
           freshness={relativeTime(snapshot.observed_at)}
         />
-        <MetricCard
-          label="Throughput"
-          value={
-            snapshot.download_mbps === null
-              ? "Not measured"
-              : metric(snapshot.download_mbps, " Mbps", 1)
-          }
-          description="Capacity is only shown after a connection test with a configured throughput provider."
-          freshness={
-            snapshot.download_mbps === null ? "on request" : relativeTime(snapshot.observed_at)
-          }
-        />
+        {state.settings.usage_tracking_enabled && snapshot.download_mbps === null ? (
+          <MetricCard
+            label="Adapter traffic"
+            value={
+              rates ? (
+                <div className="traffic-rate">
+                  ↓ {rates[1].toFixed(2)}
+                  <br />↑ {rates[2].toFixed(2)} Mbps
+                </div>
+              ) : (
+                "Sampling…"
+              )
+            }
+            description="Average receive and transmit rates across adapters. Virtual interfaces may overlap. This measures usage, not line capacity."
+            freshness={
+              rates ? clockTime(rates[0]) + " · " + rates[3] + "s avg" : "after two samples"
+            }
+          />
+        ) : (
+          <>
+            {" "}
+            <MetricCard
+              label="Throughput"
+              value={
+                snapshot.download_mbps === null
+                  ? "Not measured"
+                  : metric(snapshot.download_mbps, " Mbps", 1)
+              }
+              description="Capacity is only shown after a connection test with a configured throughput provider."
+              freshness={
+                snapshot.download_mbps === null ? "on request" : relativeTime(snapshot.observed_at)
+              }
+            />
+          </>
+        )}
       </section>
 
       <div className="overview-grid">

@@ -246,6 +246,12 @@ export const desktop = {
       endpoint,
     }),
   cancelAi: () => call<void>("cancel_ai"),
+  onRates: (handler: (rates: [string, number, number, number]) => void) =>
+    isTauri()
+      ? listen<[string, number, number, number]>("zodyark://rates", (event) =>
+          handler(event.payload),
+        )
+      : Promise.resolve(() => undefined),
   onStatus: (handler: (status: BootstrapState["monitoring_status"]) => void) =>
     isTauri()
       ? listen<BootstrapState["monitoring_status"]>("zodyark://status", (event) =>

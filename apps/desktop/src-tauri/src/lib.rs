@@ -340,23 +340,29 @@ async fn usage_tick(app: &AppHandle, runtime: &RuntimeData) {
     if !settings.usage_tracking_enabled {
         return;
     }
-    let sample_due = {
+    let (sample_due, elapsed) = {
         let mut last = runtime.usage.last_sample.lock().await;
+        let elapsed = last.map(|value| value.elapsed());
         let due = last
             .map(|instant| instant.elapsed() >= USAGE_SAMPLE_INTERVAL)
             .unwrap_or(true);
         if due {
             *last = Some(std::time::Instant::now());
         }
-        due
+        (due, elapsed)
     };
     if sample_due {
         let now = Utc::now();
         let counters = runtime.usage.reader.read_counters();
         {
             let mut accumulator = runtime.usage.accumulator.lock().await;
+            let names = counters.iter().map(|c| c.name.as_str()).collect::<Vec<_>>();
+            accumulator.retain_interfaces(&names);
+            let mut rx = 0_u64;
+            let mut tx = 0_u64;
+            let mut measured = !counters.is_empty();
             for counter in counters {
-                accumulator.feed_counters(
+                let delta = accumulator.feed_counters(
                     now,
                     UsageSourceKind::LocalInterface,
                     &counter.name,
@@ -364,6 +370,21 @@ async fn usage_tick(app: &AppHandle, runtime: &RuntimeData) {
                         rx_total: counter.rx_total,
                         tx_total: counter.tx_total,
                     },
+                );
+                measured &= !delta.reset;
+                rx = rx.saturating_add(delta.rx_bytes);
+                tx = tx.saturating_add(delta.tx_bytes);
+            }
+            if let Some(interval) = elapsed.filter(|t| measured && t.as_secs() < 120) {
+                let factor = 8.0 / interval.as_secs_f64() / 1_000_000.0;
+                let _ = app.emit(
+                    "zodyark://rates",
+                    (
+                        now,
+                        rx as f64 * factor,
+                        tx as f64 * factor,
+                        interval.as_secs(),
+                    ),
                 );
             }
         }
@@ -471,15 +492,18 @@ async fn poll_router_wan(runtime: &RuntimeData) {
 
 /// Persists drained hour buckets and pushes live totals to the frontend.
 async fn flush_usage(app: &AppHandle, runtime: &RuntimeData) {
-    let (samples, session) = {
+    let session = {
         let mut accumulator = runtime.usage.accumulator.lock().await;
-        (accumulator.drain_pending(), accumulator.session_totals())
+        let samples = accumulator.pending_samples();
+        if !samples.is_empty() {
+            if let Err(error) = runtime.storage.record_usage_samples(&samples).await {
+                tracing::warn!(%error,"usage persistence failed");
+                return;
+            }
+            let _ = accumulator.drain_pending();
+        }
+        accumulator.session_totals()
     };
-    if !samples.is_empty()
-        && let Err(error) = runtime.storage.record_usage_samples(&samples).await
-    {
-        tracing::warn!(error = %error, "usage persistence failed");
-    }
     let offset = local_offset();
     let today_totals = match local_period_range(Utc::now(), UsagePeriod::Daily, offset) {
         Some((day_start, _day_end)) => {
@@ -1016,6 +1040,24 @@ async fn update_settings(
             false,
         ));
     }
+    let old = state.runtime.settings.read().await.clone();
+    if old.start_at_login != settings.start_at_login {
+        let autolaunch = app.autolaunch();
+        let autostart_result = if settings.start_at_login {
+            autolaunch.enable()
+        } else {
+            autolaunch.disable()
+        };
+        if let Err(error) = autostart_result {
+            return Err(command_error(
+                "platform.autostart",
+                ErrorCategory::PlatformUnsupported,
+                "Start at login could not be changed on this system.",
+                error,
+                true,
+            ));
+        }
+    }
     state
         .runtime
         .storage
@@ -1030,20 +1072,20 @@ async fn update_settings(
                 true,
             )
         })?;
-    let autolaunch = app.autolaunch();
-    let autostart_result = if settings.start_at_login {
-        autolaunch.enable()
-    } else {
-        autolaunch.disable()
-    };
-    if let Err(error) = autostart_result {
-        return Err(command_error(
-            "platform.autostart",
-            ErrorCategory::PlatformUnsupported,
-            "Start at login could not be changed on this system.",
-            error,
-            true,
-        ));
+    if old.usage_tracking_enabled != settings.usage_tracking_enabled
+        || old.router_usage_polling_enabled != settings.router_usage_polling_enabled
+    {
+        *state.runtime.usage.last_sample.lock().await = None;
+        state
+            .runtime
+            .usage
+            .accumulator
+            .lock()
+            .await
+            .reset_baselines();
+        if !settings.router_usage_polling_enabled {
+            *state.runtime.usage.gateway.write().await = None;
+        }
     }
     *state.runtime.settings.write().await = settings.clone();
     Ok(settings)
