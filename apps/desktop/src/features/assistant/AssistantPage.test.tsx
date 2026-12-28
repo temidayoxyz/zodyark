@@ -24,23 +24,19 @@ it("sends the reviewed evidence after a live update and invalidates on edit", as
     api_style: "ollama",
   } as AiProfile;
   vi.spyOn(desktop, "aiProfiles").mockResolvedValue([profile]);
-  const preview = vi
-    .spyOn(desktop, "previewAi")
-    .mockResolvedValue({
-      api_style: "ollama",
-      endpoint_origin: "http://localhost:11434",
-      body: {},
-      disclosure: "test",
-    });
-  const ask = vi
-    .spyOn(desktop, "askAi")
-    .mockResolvedValue({
-      created_at: "",
-      text: "Example interpretation",
-      authoritative: false,
-      provider_name: "Example",
-      model: "example",
-    });
+  const preview = vi.spyOn(desktop, "previewAi").mockResolvedValue({
+    api_style: "ollama",
+    endpoint_origin: "http://localhost:11434",
+    body: {},
+    disclosure: "test",
+  });
+  const ask = vi.spyOn(desktop, "askAi").mockResolvedValue({
+    created_at: "",
+    text: "Example interpretation",
+    authoritative: false,
+    provider_name: "Example",
+    model: "example",
+  });
   const view = (data: BootstrapState) => (
     <QueryClientProvider client={client}>
       <AssistantPage state={data} />
@@ -55,4 +51,31 @@ it("sends the reviewed evidence after a live update and invalidates on edit", as
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "Different question" } });
   expect(screen.getByText("Send to provider")).toBeDisabled();
   expect(screen.queryByText("Payload preview")).toBeNull();
+});
+
+it("tests connectivity without including telemetry", async () => {
+  const profile = {
+    id: "test",
+    display_name: "Test",
+    model: "local",
+    endpoint_url: "http://localhost:11434/api/generate",
+  } as AiProfile;
+  vi.spyOn(desktop, "aiProfiles").mockResolvedValue([profile]);
+  const ask = vi
+    .spyOn(desktop, "askAi")
+    .mockResolvedValue({
+      text: "OK",
+      authoritative: false,
+      model: "local",
+      provider_name: "Test",
+      created_at: "",
+    });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <AssistantPage state={await desktop.bootstrap()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByText(/Test inference/));
+  await screen.findByText(/Model responded/);
+  expect(ask.mock.calls[0]?.[1].evidence).toEqual([]);
 });

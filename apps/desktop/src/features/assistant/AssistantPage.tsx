@@ -38,7 +38,14 @@ export function AssistantPage({ state }: { state: BootstrapState }) {
   const profiles = useQuery({ queryKey: ["ai-profiles"], queryFn: desktop.aiProfiles });
   const [configuring, setConfiguring] = useState(false);
   const [question, setQuestion] = useState("Explain what is affecting my connection right now.");
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, selectProfile] = useState<string | null>(() =>
+    localStorage.getItem("defaultProfile"),
+  );
+  function setSelected(id: string | null) {
+    selectProfile(id);
+    if (id) localStorage.setItem("defaultProfile", id);
+    else localStorage.removeItem("defaultProfile");
+  }
   const [provider, setProvider] = useState(providers[0]!);
   const [hours, setHours] = useState(0);
   const history = useQuery({
@@ -133,7 +140,8 @@ export function AssistantPage({ state }: { state: BootstrapState }) {
   const info = models.find((m) => m.id === model);
   const saveProfile = useMutation({
     gcTime: 0,
-    mutationFn: (value: ProviderForm) => {
+    mutationFn: (value: Omit<ProviderForm, "api_key">) => {
+      const secret = form.getValues("api_key")?.trim();
       const id = crypto.randomUUID();
       const profile: AiProfile = {
         id,
@@ -141,7 +149,7 @@ export function AssistantPage({ state }: { state: BootstrapState }) {
         api_style: value.api_style,
         endpoint_url: value.endpoint_url.replace("{model}", encodeURIComponent(value.model)),
         model: value.model,
-        api_key_reference: value.api_key ? `ai:${id}:api-key` : null,
+        api_key_reference: secret ? `ai:${id}:api-key` : null,
         custom_headers: [],
         request_timeout_seconds: value.request_timeout_seconds,
         maximum_output_tokens: value.maximum_output_tokens,
@@ -150,7 +158,7 @@ export function AssistantPage({ state }: { state: BootstrapState }) {
         enabled: true,
         custom_response_pointer: value.api_style === "custom_http" ? "/answer" : null,
       };
-      return desktop.saveAiProfile(profile, value.api_key);
+      return desktop.saveAiProfile(profile, secret);
     },
     onSettled: () => form.setValue("api_key", ""),
     onSuccess: (profile) => {
@@ -248,7 +256,12 @@ export function AssistantPage({ state }: { state: BootstrapState }) {
             </div>
             <KeyRound size={17} />
           </div>
-          <form onSubmit={form.handleSubmit((value) => saveProfile.mutate(value))}>
+          <form
+            onSubmit={form.handleSubmit((value) => {
+              delete value.api_key;
+              saveProfile.mutate(value);
+            })}
+          >
             <div className="provider-tools">
               <label className="field">
                 Provider
@@ -445,6 +458,7 @@ export function AssistantPage({ state }: { state: BootstrapState }) {
               <select
                 className="select compact-select"
                 disabled={test.isPending || ask.isPending || remove.isPending}
+                title="Your selection becomes the default profile"
                 aria-label="Active profile"
                 value={activeProfile?.id}
                 onChange={(event) => {
