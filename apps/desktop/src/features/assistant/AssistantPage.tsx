@@ -1,3 +1,5 @@
+import { local, providers } from "./providers";
+import { summarize } from "../../lib/analysis";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, Check, Eye, KeyRound, LockKeyhole, Plus, Send, ShieldAlert } from "lucide-react";
@@ -37,34 +39,80 @@ export function AssistantPage({ state }: { state: BootstrapState }) {
   const [configuring, setConfiguring] = useState(false);
   const [question, setQuestion] = useState("Explain what is affecting my connection right now.");
   const [selected, setSelected] = useState<string | null>(null);
+  const [provider, setProvider] = useState(providers[0]!);
+  const [hours, setHours] = useState(0);
+  const history = useQuery({
+    queryKey: ["assistant-history", hours],
+    enabled: hours > 0,
+    queryFn: () =>
+      desktop.history(
+        new Date(Date.now() - hours * 3600000).toISOString(),
+        new Date().toISOString(),
+        1800,
+      ),
+  });
+  const discovery = useMutation({ mutationFn: desktop.discoverModels });
+  const models = (discovery.data?.[provider.id] ?? []).filter((m) => typeof m.id === "string");
+  const remove = useMutation({
+    mutationFn: desktop.deleteAiProfile,
+    onSuccess: () => {
+      setSelected(null);
+      void client.invalidateQueries({ queryKey: ["ai-profiles"] });
+      void client.invalidateQueries({ queryKey: ["bootstrap"] });
+    },
+  });
   const context = useMemo<AiContext>(
     () => ({
       question,
       deterministic_summary: `${state.diagnosis.title}. ${state.diagnosis.explanation}`,
       evidence: [
+        `Observed UTC: ${state.snapshot.observed_at}`,
+        ...(hours && history.data
+          ? [
+              `Last ${hours} hours, sampled at ${new Date(history.dataUpdatedAt).toISOString()}, gaps may exist`,
+              ...summarize(history.data).map((pair) => pair.join(": ")),
+            ]
+          : []),
         `Condition: ${state.snapshot.condition}`,
         `Score: ${state.snapshot.health_score ?? "unavailable"}`,
         `Latency: ${state.snapshot.latency_ms ?? "unavailable"} ms`,
         `Jitter: ${state.snapshot.jitter_ms ?? "unavailable"} ms`,
-        `Packet loss: ${state.snapshot.packet_loss_percent ?? "unavailable"}%`,
+        `Failed probe share: ${state.snapshot.packet_loss_percent ?? "unavailable"}%`,
       ],
       uncertainty: state.diagnosis.limitation,
     }),
-    [question, state],
+    [question, state, hours, history.data, history.dataUpdatedAt],
   );
   const activeProfile =
     profiles.data?.find((profile) => profile.id === selected) ?? profiles.data?.[0];
   const preview = useMutation({
     mutationFn: () =>
       activeProfile
-        ? desktop.previewAi(activeProfile, context)
+        ? desktop
+            .previewAi(activeProfile, context)
+            .then((packet) => ({ ...packet, context, id: activeProfile.id, hours }))
         : Promise.reject(new Error("Choose a provider profile.")),
   });
+  const reviewed =
+    preview.data?.id === activeProfile?.id &&
+    preview.data?.context.question === question &&
+    preview.data?.hours === hours
+      ? preview.data
+      : undefined;
   const ask = useMutation({
     mutationFn: () =>
-      activeProfile
-        ? desktop.askAi(activeProfile.id, context)
+      reviewed
+        ? desktop.askAi(reviewed.id, reviewed.context)
         : Promise.reject(new Error("Choose a provider profile.")),
+  });
+  const test = useMutation({
+    mutationFn: (id: string) =>
+      desktop.askAi(id, {
+        question: "Reply with OK to confirm connectivity.",
+        deterministic_summary: "Connection test only",
+        evidence: [],
+        uncertainty: "No network observations supplied.",
+      }),
   });
   const form = useForm<ProviderInput, unknown, ProviderForm>({
     resolver: zodResolver(schema),
@@ -80,14 +128,18 @@ export function AssistantPage({ state }: { state: BootstrapState }) {
       streaming: false,
     },
   });
+  const model = form.watch("model");
+  const endpoint = form.watch("endpoint_url");
+  const info = models.find((m) => m.id === model);
   const saveProfile = useMutation({
+    gcTime: 0,
     mutationFn: (value: ProviderForm) => {
       const id = crypto.randomUUID();
       const profile: AiProfile = {
         id,
         display_name: value.display_name,
         api_style: value.api_style,
-        endpoint_url: value.endpoint_url,
+        endpoint_url: value.endpoint_url.replace("{model}", encodeURIComponent(value.model)),
         model: value.model,
         api_key_reference: value.api_key ? `ai:${id}:api-key` : null,
         custom_headers: [],
@@ -100,13 +152,29 @@ export function AssistantPage({ state }: { state: BootstrapState }) {
       };
       return desktop.saveAiProfile(profile, value.api_key);
     },
+    onSettled: () => form.setValue("api_key", ""),
     onSuccess: (profile) => {
+      form.reset();
+      setProvider(providers[0]!);
+      discovery.reset();
+      preview.reset();
+      ask.reset();
+      void client.invalidateQueries({ queryKey: ["bootstrap"] });
+      test.reset();
       setSelected(profile.id);
       setConfiguring(false);
       void client.invalidateQueries({ queryKey: ["ai-profiles"] });
     },
   });
 
+  if (profiles.isPending)
+    return (
+      <div className="page" role="status">
+        Loading providers…
+      </div>
+    );
+  if (profiles.isError)
+    return <InlineError error={profiles.error} retry={() => void profiles.refetch()} />;
   if (!configuring && profiles.data?.length === 0)
     return (
       <div className="page assistant-page">
@@ -166,19 +234,100 @@ export function AssistantPage({ state }: { state: BootstrapState }) {
           </button>
         )}
       </header>
-      {(profiles.isError || saveProfile.isError || preview.isError || ask.isError) && (
-        <InlineError error={profiles.error ?? saveProfile.error ?? preview.error ?? ask.error} />
+      {(remove.isError || saveProfile.isError || preview.isError || ask.isError) && (
+        <InlineError error={remove.error ?? saveProfile.error ?? preview.error ?? ask.error} />
       )}
       {configuring ? (
         <section className="surface provider-form">
           <div className="surface-heading">
             <div>
               <h2>Provider connection</h2>
-              <p>No model name or endpoint is assumed</p>
+              <p>
+                Verify the destination before adding a key. Catalog entries do not guarantee access.
+              </p>
             </div>
             <KeyRound size={17} />
           </div>
           <form onSubmit={form.handleSubmit((value) => saveProfile.mutate(value))}>
+            <div className="provider-tools">
+              <label className="field">
+                Provider
+                <select
+                  className="select"
+                  value={provider.name}
+                  onChange={(e) => {
+                    const next = providers.find((p) => p.name === e.target.value);
+                    if (!next) return;
+                    setProvider(next);
+                    discovery.reset();
+                    form.reset({
+                      ...form.getValues(),
+                      api_key: "",
+                      display_name: next.name,
+                      endpoint_url: next.endpoint,
+                      api_style: next.style,
+                      model: "",
+                    });
+                  }}
+                >
+                  {providers.map((p) => (
+                    <option key={p.name}>{p.name}</option>
+                  ))}
+                </select>
+              </label>
+              {provider.id !== "custom" && (
+                <button
+                  type="button"
+                  className="button"
+                  disabled={discovery.isPending || (provider.id === "local" && !local(endpoint))}
+                  onClick={() =>
+                    discovery.mutate(
+                      provider.id === "local"
+                        ? new URL(
+                            provider.style === "ollama" ? "/api/tags" : "/v1/models",
+                            endpoint,
+                          ).href
+                        : "https://models.dev/api.json",
+                    )
+                  }
+                >
+                  {discovery.isPending
+                    ? "Loading…"
+                    : provider.id === "local"
+                      ? "List local models"
+                      : "Browse models.dev"}
+                </button>
+              )}
+              <span role="status">
+                {local(endpoint) ? "Loopback endpoint" : "External endpoint"}{" "}
+                {discovery.isSuccess && `· ${models.length} models`}
+              </span>
+            </div>
+            {discovery.isError && <InlineError error={discovery.error} />}
+            {models.length > 0 && (
+              <label className="field">
+                Available identifiers
+                <select
+                  className="select"
+                  value={model}
+                  onChange={(e) => form.setValue("model", e.target.value)}
+                >
+                  <option value="">Choose or enter manually</option>
+                  {models.map((m) => (
+                    <option key={m.id}>{m.id}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {info && (
+              <p className="page-subtitle">
+                {info.context && `Context · ${info.context.toLocaleString()} tokens `}
+                {info.reasoning && " · Reasoning "}
+                {typeof info.input === "number" &&
+                  typeof info.output === "number" &&
+                  ` · USD per million tokens · ${info.input} in / ${info.output} out`}
+              </p>
+            )}
             <div className="form-grid two">
               <label className="field">
                 <span>Profile name</span>
@@ -250,6 +399,12 @@ export function AssistantPage({ state }: { state: BootstrapState }) {
                 />
               </label>
             </div>
+            {Object.keys(form.formState.errors).length > 0 && (
+              <p role="alert">
+                Check {Object.keys(form.formState.errors).join(", ").replaceAll("_", " ")} before
+                saving.
+              </p>
+            )}
             <div className="provider-security">
               <LockKeyhole size={17} />
               <p>
@@ -259,7 +414,16 @@ export function AssistantPage({ state }: { state: BootstrapState }) {
               </p>
             </div>
             <div className="form-actions">
-              <button className="button ghost" type="button" onClick={() => setConfiguring(false)}>
+              <button
+                className="button ghost"
+                type="button"
+                onClick={() => {
+                  form.reset();
+                  setProvider(providers[0]!);
+                  discovery.reset();
+                  setConfiguring(false);
+                }}
+              >
                 Cancel
               </button>
               <button className="button primary" type="submit" disabled={saveProfile.isPending}>
@@ -280,8 +444,15 @@ export function AssistantPage({ state }: { state: BootstrapState }) {
               </div>
               <select
                 className="select compact-select"
+                disabled={test.isPending || ask.isPending || remove.isPending}
+                aria-label="Active profile"
                 value={activeProfile?.id}
-                onChange={(event) => setSelected(event.target.value)}
+                onChange={(event) => {
+                  preview.reset();
+                  ask.reset();
+                  test.reset();
+                  setSelected(event.target.value);
+                }}
               >
                 {profiles.data?.map((profile) => (
                   <option value={profile.id} key={profile.id}>
@@ -291,39 +462,106 @@ export function AssistantPage({ state }: { state: BootstrapState }) {
               </select>
             </div>
             <div className="compose-body">
+              {activeProfile && (
+                <div className="provider-tools">
+                  <span>
+                    {local(activeProfile.endpoint_url) ? "Loopback" : "Remote"} ·{" "}
+                    {URL.canParse(activeProfile.endpoint_url)
+                      ? new URL(activeProfile.endpoint_url).origin
+                      : "Invalid endpoint"}
+                  </span>
+                  <button
+                    className="button"
+                    disabled={test.isPending || ask.isPending || remove.isPending}
+                    onClick={() => test.mutate(activeProfile.id)}
+                  >
+                    {test.isPending ? "Testing…" : "Test inference · may incur cost"}
+                  </button>
+                  <button
+                    className="button danger"
+                    disabled={test.isPending || ask.isPending || remove.isPending}
+                    onClick={() => {
+                      if (window.confirm("Delete this profile and its stored key?")) {
+                        preview.reset();
+                        ask.reset();
+                        remove.mutate(activeProfile.id);
+                      }
+                    }}
+                  >
+                    Delete profile
+                  </button>
+                </div>
+              )}
+              {test.isSuccess && test.variables === activeProfile?.id && (
+                <p role="status">Model responded to the test. No measurements sent.</p>
+              )}
+              {test.isError && <InlineError error={test.error} />}
+              <label className="field">
+                Include evidence
+                <select
+                  className="select"
+                  value={hours}
+                  onChange={(e) => {
+                    preview.reset();
+                    setHours(Number(e.target.value));
+                  }}
+                >
+                  <option value={0}>Current assessment only</option>
+                  <option value={24}>Include 24-hour summary</option>
+                  <option value={168}>Include 7-day summary</option>
+                </select>
+              </label>
+              {history.isError && <InlineError error={history.error} />}
               <label className="field">
                 <span>Question</span>
                 <textarea
                   className="textarea"
                   value={question}
-                  onChange={(event) => setQuestion(event.target.value)}
+                  onChange={(event) => {
+                    preview.reset();
+                    setQuestion(event.target.value);
+                  }}
                 />
               </label>
               <div className="evidence-packet">
                 <strong>Prepared local evidence</strong>
-                {context.evidence.map((item) => (
+                {(reviewed?.context ?? context).evidence.map((item) => (
                   <span key={item}>{item}</span>
                 ))}
               </div>
-              {preview.data && (
+              {reviewed && (
                 <div className="payload-preview">
                   <div>
                     <Eye size={15} />
                     <strong>Payload preview</strong>
-                    <span>{preview.data.endpoint_origin}</span>
+                    <span>{reviewed.endpoint_origin}</span>
                   </div>
-                  <pre>{JSON.stringify(preview.data.body, null, 2)}</pre>
-                  <p>{preview.data.disclosure}</p>
+                  <pre>{JSON.stringify(reviewed.body, null, 2)}</pre>
+                  <p>{reviewed.disclosure}</p>
                 </div>
               )}
               <div className="assistant-actions">
-                <button className="button" onClick={() => preview.mutate()}>
+                {(test.isPending || ask.isPending) && (
+                  <button className="button" onClick={() => void desktop.cancelAi()}>
+                    Cancel
+                  </button>
+                )}
+                <button
+                  className="button"
+                  disabled={
+                    preview.isPending ||
+                    !question.trim() ||
+                    ask.isPending ||
+                    (!!hours && !history.data)
+                  }
+                  onClick={() => preview.mutate()}
+                >
                   <Eye size={15} />
                   Preview payload
                 </button>
                 <button
                   className="button primary"
-                  disabled={!preview.data || ask.isPending}
+                  disabled={!reviewed || test.isPending || ask.isPending || remove.isPending}
                   onClick={() => ask.mutate()}
                 >
                   <Send size={15} />
