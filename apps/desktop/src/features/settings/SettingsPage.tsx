@@ -1,5 +1,5 @@
 import * as Switch from "@radix-ui/react-switch";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Bell, Database, Gauge, MonitorCog, Palette, Shield, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { InlineError } from "../../components/InlineError";
@@ -50,7 +50,14 @@ export function SettingsPage({
     mutationFn: () => desktop.updateSettings(settings),
     onSuccess: onSaved,
   });
-  const clear = useMutation({ mutationFn: desktop.clearHistory });
+  const client = useQueryClient();
+  const clear = useMutation({
+    mutationFn: desktop.clearHistory,
+    onSuccess: () => {
+      client.removeQueries({ type: "inactive" });
+      onSaved();
+    },
+  });
   const setTheme = (theme: ThemePreference) => {
     setSettings((current) => ({ ...current, theme }));
     document.documentElement.dataset.theme = theme === "system" ? "" : theme;
@@ -303,6 +310,9 @@ export function SettingsPage({
               {clear.isPending ? "Deleting…" : "Delete history"}
             </button>
           </section>
+          {clear.isSuccess && (
+            <p role="status">Local history deleted. Active monitoring continues.</p>
+          )}
           <footer className="about-footer">
             <strong>Zodyark {version}</strong>
             <span>Know what your internet is doing.</span>
